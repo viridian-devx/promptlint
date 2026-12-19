@@ -42,9 +42,10 @@ const DENOISE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/尽量|尽可能/g, ''],
   [/差不多(?:吧|就行)?|大概|大致上?|好像|左右的?/g, ''],
   [/不用(?:写得|说得|讲得|弄得)?特别?(?:好|厉害|复杂|专业|正式)[，,。]?/g, ''],
-  [/不用(?:写|弄|搞|说)得(?:很|太)?([^\s，,。！？；]{1,6})/g, '不$1'],
+  [/(帮我|请你|我要|需要|写一段|一段|不要|别)\1/g, '$1'],
+  [/不用(?:写|弄|搞|说)得(?:很|太)?(?!不|没|无|别|非)([^\s，,。！？；]{1,6})/g, '不$1'],
   [/(?:别|不要)(?:搞|弄|写|说)得(?:很|太)?怪怪的/g, '别生硬'],
-  [/(?:别|不要)(?:搞|弄|写|说)得(?:很|太)?(假|刻意|造作|别扭|生硬|夸张|肉麻|油腻|书面|官方|学术|复杂|沉重|压抑|悲伤)/g, '别$1'],
+  [/(?:别|不要)(?:搞|弄|写|说)得(?:很|太)?(?!不|没|无|别|非)(假|刻意|造作|别扭|生硬|夸张|肉麻|油腻|书面|官方|学术|复杂|沉重|压抑|悲伤)/g, '别$1'],
   [/(?:就像|像)普通人(?:平时)?心里想的那样/g, '普通人口吻'],
   [/(?:就像|像)跟朋友聊天一样/g, '聊天口吻'],
   [/(?:就像|像)日常随手记的?/g, '随笔口吻'],
@@ -122,7 +123,8 @@ const DENOISE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bgroundbreaking\b/gi, 'notable'],
   [/\bto back it up\b/gi, ''],
   [/\b(?:and )?make it sound (?:really )?academic!?/gi, 'in neutral academic tone.'],
-  [/\bdon't make it (?:sound )?(?:too )?([a-z-]+)\b/gi, 'not $1'],
+  [/\b(the|a|an|to|and|please|write|summarize|don't|make)\s+\1\b/gi, '$1'],
+  [/\bdon't make it (?:sound )?(?:too )?(?!like\b|not\b|less\b|more\b|no\b|as\b|so\b|feel\b|seem\b|sound\b|look\b|too\b)([a-z-]+)\b/gi, 'not $1'],
   [/\bkeep (?:the )?sentences? simple\b/gi, 'short sentences'],
   [/\blike (?:a |an )?(?:normal|regular|ordinary) person (?:thinks|would think|talking)\b/gi, 'everyday voice'],
   [/\bdon't write too much\b/gi, 'brief'],
@@ -258,8 +260,8 @@ function buildCompactBounded(
   if (conflictHints.length > 0) {
     parts.push(
       locale === 'en'
-        ? 'prioritize concise core first'
-        : '优先简短结论再补细节',
+        ? 'resolve conflicts by following the final constraint'
+        : '冲突以最终约束为准',
     );
   }
 

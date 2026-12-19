@@ -125,6 +125,16 @@ const CONFLICT_PATCH: Record<string, Record<Locale, string>> = {
   'conflict-audience': { zh: '先通俗总结，后附技术细节。', en: 'Simple summary first, technical note after.' },
   'conflict-certainty': { zh: '事实与推测分区标注。', en: 'Split facts from assumptions.' },
   'conflict-format': { zh: '仅用单一输出格式。', en: 'Use one output format only.' },
+  'conflict-json-prose': { zh: '说明放入 JSON 字段内。', en: 'Place reason field inside JSON.' },
+  'conflict-verbatim-rewrite': { zh: '仅锁专名与数字不变，其余改写。', en: 'Keep metrics/terms only verbatim.' },
+  'conflict-language': { zh: '按单一语言输出。', en: 'Use a single language only.' },
+  'conflict-examples': { zh: '最多 1 个例子。', en: 'Cap at 1 example.' },
+  'conflict-bullets': { zh: '仅保留单一排版。', en: 'Use one layout only.' },
+  'conflict-grounding-search': { zh: '外部缺项标[待联网核实]。', en: 'Tag external items [needs live verification].' },
+  'conflict-order': { zh: '主排序唯一（按优先级）。', en: 'Single primary sort (by priority).' },
+  'conflict-person': { zh: '统一单一视角。', en: 'Use a single POV only.' },
+  'conflict-greeting': { zh: '正文可含问候，回复无开场白。', en: 'Draft greeting only; no AI preamble.' },
+  'conflict-list-vs-fix': { zh: '先列清单再给 diff。', en: 'Audit list then minimal diff.' },
 };
 
 // Strictly shortening/tightening inline replacements
@@ -160,10 +170,9 @@ const VAGUE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/几分钟搞定就行/g, '几分钟内'],
   [/不用太长|不要太长|别太长|不要写太长|别写太长|不要弄太长|别写太多|字数别太多/g, '简短'],
   [/也不用写得特别?(?:好|厉害|复杂|专业|正式)/g, ''],
-  [/不用(?:写|弄|搞|说)得很([^\s，,。！？；]{1,6})/g, '不$1'],
-  [/不用(?:写|弄|搞|说)得太([^\s，,。！？；]{1,6})/g, '不$1'],
+  [/不用(?:写|弄|搞|说)得(?:很|太)?(?!不|没|无|别|非)([^\s，,。！？；]{1,6})/g, '不$1'],
   [/(?:别|不要)(?:搞|弄|写|说)得(?:很|太)?怪怪的/g, '别生硬'],
-  [/(?:别|不要)(?:搞|弄|写|说)得(?:很|太)?(假|刻意|造作|别扭|生硬|夸张|肉麻|油腻|书面|官方|学术|复杂|沉重|压抑|悲伤)/g, '别$1'],
+  [/(?:别|不要)(?:搞|弄|写|说)得(?:很|太)?(?!不|没|无|别|非)(假|刻意|造作|别扭|生硬|夸张|肉麻|油腻|书面|官方|学术|复杂|沉重|压抑|悲伤)/g, '别$1'],
   [/句子(?:再)?简单(?:一点|些|点)/g, '短句'],
   [/平平常常(?:就可以|就好|就行)?/g, '平实'],
   [/真实一点(?:就可以|就好|就行)?/g, '真实'],
@@ -206,6 +215,8 @@ export function tidyPunctuation(text: string): string {
     .replace(/[，,、]{2,}/g, '，')
     .replace(/([：:])\s*[，,、]+/g, '$1')
     .replace(/^[，,、。.;:!?！？；：\s]+/, '')
+    .replace(/^(?:而且|并且|但是|然而|然后|所以)[，,、\s]*/g, '')
+    .replace(/^(?:and|but|so|also|then)[,;\s]+/i, '')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([,.;:!?])/g, '$1')
     .replace(/([,.;:!?]){2,}/g, '$1')
@@ -267,6 +278,9 @@ export function getFixLabel(
   if (ruleId === 'academic-cite-global') return locale === 'en' ? '+ Cite' : '+ 防编文献';
   if (ruleId === 'academic-hype') return locale === 'en' ? 'Tone down' : '去绝对化';
   if (ruleId === 'wall-of-text-global') return locale === 'en' ? 'Line break' : '换行';
+  if (ruleId === 'stutter-dup') return locale === 'en' ? 'Dedupe' : '去重';
+  if (ruleId === 'unclosed-fence') return locale === 'en' ? 'Close fence' : '补闭合';
+  if (ruleId === 'dangling-ref') return locale === 'en' ? '+ Source' : '+ 原文';
   if (CONFLICT_PATCH[ruleId]) return locale === 'en' ? 'Resolve' : '裁决';
   if (type === 'vague_term') return locale === 'en' ? 'Trim' : '收紧';
   return null;
@@ -308,6 +322,18 @@ export function applyHintFix(
   }
   if (ruleId === 'wall-of-text-global') {
     return structureWallOfText(input, promptLocale);
+  }
+  if (ruleId === 'unclosed-fence') {
+    return `${input.trimEnd()}\n\`\`\``;
+  }
+  if (ruleId === 'dangling-ref') {
+    return appendUniqueLine(input, promptLocale === 'en' ? '{{source_text}}' : '{{原文}}');
+  }
+  if (ruleId === 'stutter-dup' && hint.quote) {
+    const zhMatch = hint.quote.match(/^(帮我|请你|我要|需要|写一段|一段|不要|别)\1$/);
+    const enMatch = hint.quote.match(/^(\S+)\s+\1$/i);
+    const deduped = zhMatch ? zhMatch[1] : enMatch ? enMatch[1] : hint.quote;
+    return input.replace(hint.quote, deduped);
   }
   if (CONFLICT_PATCH[ruleId]) {
     return appendUniqueLine(input, CONFLICT_PATCH[ruleId][promptLocale]);
