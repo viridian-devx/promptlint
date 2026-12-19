@@ -22,61 +22,68 @@ interface RewriteRule {
 const REWRITE_RULES: RewriteRule[] = [
   // ---- Framing (both light & full) ----
   {
-    pattern: /(?:(?:好的|当然可以|没问题|当然|我很乐意)[！!，,。]*\s*)+(?:这是一个(?:非常|很)?好的(?:问题|提议|想法)[！!。]*\s*)?(?:(?:下面|以下)(?:是|为|我)(?:你|您)?(?:一封|一篇|一段|一份|一个)?(?:为|给)?(?:你|您)?(?:准备|生成|整理|撰写|润色|提供|总结)?的?[^：:\n]{0,28}[：:]\s*)?/g,
+    pattern:
+      /(?:(?:好的|当然可以|没问题|当然|我很乐意)[！!，,。]*[ \t]*)+(?:这是一个(?:非常|很)?好的(?:问题|提议|想法)[！!。]*[ \t]*)?(?:(?:下面|以下)(?:是|为|我)(?:你|您)?(?:一封|一篇|一段|一份|一个)?(?:为|给)?(?:你|您)?(?:准备|生成|整理|撰写|起草|润色|提供|总结)?(?:了)?[^：:\n]{0,60}[：:][ \t]*(?:\n+)?)?/g,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
   },
   {
-    pattern: /(?:下面|以下)(?:是|为|我)(?:你|您)?(?:一封|一篇|一段|一份|一个)?(?:为|给)?(?:你|您)?(?:准备|生成|整理|撰写|润色|提供|总结)?的?[^：:\n]{0,28}[：:]\s*/g,
+    pattern:
+      /(?:下面|以下)(?:是|为|我)(?:你|您)?(?:一封|一篇|一段|一份|一个)?(?:为|给)?(?:你|您)?(?:准备|生成|整理|撰写|起草|润色|提供|总结)?(?:了)?[^：:\n]{0,60}[：:][ \t]*(?:\n+)?/g,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
   },
   {
-    pattern: /这是一个(?:非常|很)?好的(?:问题|提议|想法)[！!。]*\s*/g,
+    pattern: /这是一个(?:非常|很)?好的(?:问题|提议|想法)[！!。]*[ \t]*/g,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
   },
   {
-    pattern: /希望(?:这(?:篇|个|些|份)?(?:内容|回答|文章|建议|邮件|回复)?)?(?:能)?(?:帮到|对)(?:你|您)(?:有所帮助|有帮助|有用)?[！!。]*\s*(?:如果(?:你|您)?还有(?:任何|其他)?(?:问题|疑问|需要)[，,。]?(?:请)?随时(?:告诉我|提问|联系我)[！!。]*)?/g,
+    pattern:
+      /希望(?:这(?:篇|个|些|份)?(?:内容|回答|文章|建议|邮件|回复)?)?(?:能)?(?:帮到|对)(?:你|您)(?:有所帮助|有帮助|有用)?[！!。]*[ \t]*(?:如果(?:你|您)?还有(?:任何|其他)?(?:问题|疑问|需要)[，,。]?(?:请)?随时(?:告诉我|提问|联系我)[！!。]*)?/g,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
   },
   {
-    pattern: /(?:如果)?(?:你|您)还有(?:任何|其他)?(?:问题|疑问)[，,。]?(?:请)?随时(?:告诉我|联系我)[！!。]*|如有(?:任何)?疑问[，,]?欢迎随时交流[！!。]*|希望这封邮件一切安好[，,。！!]*/g,
+    pattern:
+      /(?:如果)?(?:你|您)?还需要调整(?:语气|长度|风格|内容)[^！!。\n]{0,36}[！!。]?|(?:如果)?(?:你|您)还有(?:任何|其他)?(?:问题|疑问)[，,。]?(?:请)?随时(?:告诉我|联系我)[！!。]*|如有(?:任何)?疑问[，,]?欢迎随时交流[！!。]*|希望这封(?:邮件|信)一切安好[，,。！!]*|非常抱歉在这个节点打扰您[，,。]?[ \t]*(?:也)?|由此给您带来的(?:任何)?(?:潜在)?不便[，,]?我们深表歉意[，,。]?[ \t]*(?:也)?|(?:也)?期待您的宝贵回复[，,。]?/g,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
   },
   {
-    pattern: /^(?:(?:certainly|sure|of course|absolutely|great question|that's a (?:very |really )?(?:great|insightful|good) (?:question|point))[!,.]*\s*)+(?:here(?:'s| is| are) (?:a |the |your |an )?[^:\n]{0,48}[:.]\s*)?/gim,
+    pattern:
+      /^(?:(?:certainly|sure(?: thing)?|of course|absolutely|great question|that's a (?:very |really )?(?:great|insightful|good) (?:question|point))[!,.]*[ \t]*)+(?:here(?:'s| is| are) (?:a |the |your |an )?[^:\n]{0,110}[:.][ \t]*(?:\n+)?)?/gim,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
   },
   {
-    pattern: /\bi hope this email finds you well[.,!]*\s*/gi,
+    pattern:
+      /\bi (?:truly |sincerely )?hope this (?:email|message|note) finds you well(?: and [^.!?\n]{0,60})?[.,!]*[ \t]*/gi,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
   },
   {
-    pattern: /(?:i hope this helps[!.]*\s*)?(?:(?:please )?let me know|feel free to reach out) if you (?:have any (?:other |further )?questions|need anything else)[!.]*|i hope this helps[!.]*/gi,
+    pattern:
+      /(?:i hope this helps[!.]*[ \t]*)?(?:(?:please )?let me know|feel free to reach out) if (?:you (?:have any (?:other |further )?questions|need anything else)|you'd like me to (?:make|adjust|tweak|rewrite)[^!.\n]{0,50})[!.]*|i hope this helps[!.]*/gi,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
   },
   {
-    pattern: /(?:总而言之|综上所述|归根结底|简而言之|总的来说)[，,]\s*/g,
+    pattern: /(?:总而言之|综上所述|归根结底|简而言之|总的来说|说到底)[，,][ \t]*/g,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'full',
   },
   {
-    pattern: /\b(?:in conclusion|to summarize|all in all|in summary|ultimately, at the end of the day|at the end of the day)[,]\s*/gi,
+    pattern: /\b(?:in conclusion|to summarize|all in all|in summary|ultimately|at the end of the day)[,][ \t]*/gi,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'full',
@@ -90,19 +97,19 @@ const REWRITE_RULES: RewriteRule[] = [
     tier: 'light',
   },
   {
-    pattern: /\*\*([^*\n]{1,32})\*\*/g,
+    pattern: /\*\*([^*\n]{1,36})\*\*/g,
     replacement: '$1',
     optionKey: 'stripFormatting',
     tier: 'light',
   },
   {
-    pattern: /\s*——\s*/g,
+    pattern: /[ \t]*——[ \t]*/g,
     replacement: '，',
     optionKey: 'stripFormatting',
     tier: 'full',
   },
   {
-    pattern: /\s+—\s+/g,
+    pattern: /[ \t]+—[ \t]+/g,
     replacement: ', ',
     optionKey: 'stripFormatting',
     tier: 'full',
@@ -110,37 +117,55 @@ const REWRITE_RULES: RewriteRule[] = [
 
   // ---- Throat-clearing fillers ----
   {
-    pattern: /在当今(?:这个)?(?:(?:快速发展的|瞬息万变的|信息爆炸的|数字化|互联网|AI)[的]?\s*){1,3}(?:时代|社会|背景)下?[，,]\s*|随着(?:科技|互联网|AI|社会)?的(?:飞速|不断|快速)发展[，,]\s*/g,
+    pattern:
+      /在当今(?:这个)?(?:(?:快速发展的|瞬息万变的|信息爆炸的|数字化|互联网|AI)[的]?[ \t]*){1,3}(?:时代|社会|背景)下?[，,][ \t]*|在这个被[^，。\n]{1,12}重塑的时代[，,][ \t]*|随着(?:科技|互联网|AI|社会)?的(?:飞速|不断|快速)发展[，,][ \t]*/g,
     replacement: '',
     optionKey: 'cutFillers',
     tier: 'light',
   },
   {
-    pattern: /不仅([^。！？\n]{2,20}[，,])\s*更重要的是/g,
+    pattern: /不仅([^。！？\n]{2,20}[，,])[ \t]*更重要的是/g,
     replacement: '不仅$1也',
     optionKey: 'cutFillers',
     tier: 'full',
   },
   {
-    pattern: /值得注意的是[，,]\s*|需要指出的是[，,]\s*|不可否认的是[，,]\s*|显而易见的是?[，,]\s*|毋庸置疑[，,]\s*|众所周知[，,]\s*|事实上[，,]\s*|本质上(?:来说)?[，,]\s*|从某种意义上(?:来说|讲)?[，,]\s*|换句话说[，,]\s*|正如前文所述[，,]\s*|此外[，,]\s*|不仅如此[，,]\s*|与此同时[，,]\s*|更重要的是[，,]?\s*/g,
+    pattern:
+      /经过内部极为审慎的评估[，,]|出于对最终交付质量与系统稳定性的高度负责[，,]|值得注意的是[，,][ \t]*|需要指出的是[，,][ \t]*|不可否认的是[，,][ \t]*|显而易见的是?[，,][ \t]*|毋庸置疑[，,][ \t]*|众所周知[，,][ \t]*|事实上[，,][ \t]*|本质上(?:来说)?[，,][ \t]*|从某种意义上(?:来说|讲)?[，,][ \t]*|换句话说[，,][ \t]*|正如前文所述[，,][ \t]*|此外[，,][ \t]*|不仅如此[，,][ \t]*|与此同时[，,][ \t]*|更重要的是[，,]?[ \t]*/g,
     replacement: '',
     optionKey: 'cutFillers',
     tier: 'full',
   },
   {
-    pattern: /\bin today's (?:(?:fast[- ]paced|ever[- ]changing|rapidly[- ]changing|digital|modern)(?:,\s*|\s+)){1,3}(?:world|landscape|era)[,]\s*/gi,
+    pattern:
+      /\bin today's (?:(?:fast[- ]paced|ever[- ]changing|rapidly[- ]changing|digital|modern)(?:,[ \t]*|[ \t]+)){1,3}(?:world|landscape|era)[,][ \t]*|\bin an era defined by [^,.\n]{2,32}[,][ \t]*|\bas we wrap up a [^,.\n]{2,40} quarter[,][ \t]*/gi,
     replacement: '',
     optionKey: 'cutFillers',
     tier: 'light',
   },
   {
-    pattern: /\bit is (?:worth|important|crucial|essential) (?:noting|to (?:note|remember|mention)) that\s+/gi,
+    pattern: /\bi just wanted to (?:gently )?(?:circle back|touch base|check in)(?: and (?:circle back|touch base))?[ \t]+regarding\b/gi,
+    replacement: 'following up on',
+    optionKey: 'cutFillers',
+    tier: 'full',
+  },
+  {
+    pattern:
+      /\bi[ \t]+completely understand how (?:remarkably |incredibly )?busy things can get[^,.\n]{0,30}[,][ \t]*(?:so[ \t]+)?(?:whenever you have a spare moment[,][ \t]*)?(?:i would greatly appreciate[ \t]+)?([^.!?\n]{1,60})\./gi,
+    replacement: 'Could you share $1?',
+    optionKey: 'cutFillers',
+    tier: 'full',
+  },
+  {
+    pattern:
+      /\bmoving (?:steadily )?forward[,][ \t]*|\bi am pleased to share that[ \t]+|\bwhenever you have a spare moment[,][ \t]*|\bi would greatly appreciate[ \t]+|\bit is (?:worth|important|crucial|essential) (?:noting|to (?:note|remember|mention)) that[ \t]+/gi,
     replacement: '',
     optionKey: 'cutFillers',
     tier: 'full',
   },
   {
-    pattern: /\b(?:needless to say|it goes without saying(?: that)?|as mentioned (?:earlier|above)|in other words|interestingly enough|moreover|furthermore|additionally|moving forward)[,]\s*/gi,
+    pattern:
+      /\b(?:needless to say|it goes without saying(?: that)?|as mentioned (?:earlier|above)|in other words|interestingly enough|moreover|furthermore|additionally)[,][ \t]*/gi,
     replacement: '',
     optionKey: 'cutFillers',
     tier: 'full',
@@ -150,7 +175,8 @@ const REWRITE_RULES: RewriteRule[] = [
 
   // ---- Hedging / fence-sitting ----
   {
-    pattern: /仁者见仁(?:[，,]?智者见智)?[，,。]?|视具体情况而定[，,。]?|这(?:本身)?是一个(?:非常|很)?(?:复杂|多元|值得探讨)的(?:话题|问题)[，,。]?|各有(?:各的|其)?利弊[，,。]?/g,
+    pattern:
+      /仁者见仁(?:[，,]?智者见智)?[，,。]?|视具体情况而定[，,。]?|这(?:本身)?是一个(?:非常|很)?(?:复杂|多元|值得探讨)的(?:话题|问题)[，,。]?|其实很难用简单的[“"]好[”"]或[“"]坏[”"]来一概而论[，,。]?|各有(?:各的|其)?利弊[，,。]?/g,
     replacement: '',
     optionKey: 'cutHedging',
     tier: 'full',
@@ -162,25 +188,35 @@ const REWRITE_RULES: RewriteRule[] = [
     tier: 'full',
   },
   {
-    pattern: /\bit's a (?:(?:complex|nuanced|multifaceted)(?:,\s*|\s+and\s+|\s+)){1,2}(?:topic|issue|question)(?: with no (?:easy|simple) answer)?[.,]?\s*/gi,
+    pattern:
+      /\bit's a (?:(?:complex|nuanced|multifaceted)(?:,[ \t]*|[ \t]+and[ \t]+|[ \t]+)){1,2}(?:topic|issue|question)(?: with no (?:easy|simple) answer)?[.,]?[ \t]*/gi,
     replacement: '',
     optionKey: 'cutHedging',
     tier: 'full',
   },
   {
-    pattern: /\bthere are (?:both )?pros and cons(?: to consider)?[.,]?\s*|(?:,?\s*and\s+)?\bit (?:ultimately )?depends on (?:your|the) (?:specific )?(?:situation|needs|context)[.,]?\s*/gi,
+    pattern:
+      /\bthere are (?:both )?pros and cons(?: to consider)?[.,]?[ \t]*|(?:,?[ \t]*and[ \t]+)?\bit (?:ultimately )?depends on (?:your|the) (?:specific )?(?:situation|needs|context)[.,]?[ \t]*/gi,
     replacement: '',
     optionKey: 'cutHedging',
     tier: 'full',
   },
   {
-    pattern: /\b(?:on the one hand|on the other hand|to some extent|arguably)[, ]*|\bit's worth considering that\s+|\bhere's the thing[:.,]?\s*/gi,
+    pattern:
+      /\b(?:on the one hand|on the other hand|to some extent|arguably)[, ]*|\bit's worth considering that[ \t]+|\bhere's the thing[:.,]?[ \t]*/gi,
     replacement: '',
     optionKey: 'cutHedging',
     tier: 'full',
   },
 
   // ---- Compound & single plain human replacements (Chinese) ----
+  { pattern: /充满挑战与机遇的周期/g, replacement: '阶段', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /始终保持高度协同/g, replacement: '配合紧密', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /稳步推进各项核心工作/g, replacement: '推进核心工作', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /为下一阶段的持续向好奠定了坚实基础/g, replacement: '打下基础', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /继续以结果为导向[，,]?/g, replacement: '继续盯紧结果，', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /在不断变化的市场环境中寻找确定性[，,]?/g, replacement: '', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /推动整体业务迈上新台阶/g, replacement: '把业务再往前推', optionKey: 'plainWords', tier: 'full' },
   { pattern: /以前所未有的速度/g, replacement: '迅速', optionKey: 'plainWords', tier: 'full' },
   { pattern: /以([^，。；\n]{1,10})为抓手/g, replacement: '围绕$1', optionKey: 'plainWords', tier: 'full' },
   { pattern: /全链路闭环/g, replacement: '完整流程', optionKey: 'plainWords', tier: 'full' },
@@ -198,7 +234,7 @@ const REWRITE_RULES: RewriteRule[] = [
   { pattern: /闭环/g, replacement: '流程', optionKey: 'plainWords', tier: 'full' },
   { pattern: /降本增效/g, replacement: '降本提效', optionKey: 'plainWords', tier: 'full' },
   { pattern: /颗粒度/g, replacement: '细节', optionKey: 'plainWords', tier: 'full' },
-  { pattern: /对齐/g, replacement: '确认', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /对齐(?!表格|文档|文字|排版|页面|图片|按钮|坐标|像素|边框|列|行|数据|格式)/g, replacement: '确认', optionKey: 'plainWords', tier: 'full' },
   { pattern: /组合拳/g, replacement: '配套做法', optionKey: 'plainWords', tier: 'full' },
   { pattern: /深耕/g, replacement: '专注', optionKey: 'plainWords', tier: 'full' },
   { pattern: /协同效应/g, replacement: '配合效果', optionKey: 'plainWords', tier: 'full' },
@@ -209,8 +245,9 @@ const REWRITE_RULES: RewriteRule[] = [
   { pattern: /前所未有/g, replacement: '少见', optionKey: 'plainWords', tier: 'full' },
   { pattern: /不言而喻/g, replacement: '明显', optionKey: 'plainWords', tier: 'full' },
   { pattern: /焕发(?:出)?(?:新的)?生机/g, replacement: '恢复活力', optionKey: 'plainWords', tier: 'full' },
-  { pattern: /家人们谁懂啊[！!。]*/g, replacement: '', optionKey: 'plainWords', tier: 'light' },
-  { pattern: /简直是行业天花板[！!。]*|快来一起解锁无限可能吧[！!。]*/g, replacement: '', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /家人们谁懂啊[！!。]*|真的挖到宝了[！!。]*/g, replacement: '', optionKey: 'plainWords', tier: 'light' },
+  { pattern: /简直是行业天花板[！!。]*|快来一起解锁无限可能吧[！!。]*|早用早享受[，,]?错过真的拍大腿[！!。]*/g, replacement: '', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /神仙工作流/g, replacement: '好用的流程', optionKey: 'plainWords', tier: 'full' },
   { pattern: /神器/g, replacement: '工具', optionKey: 'plainWords', tier: 'full' },
 
   // ---- Tense-aware plain human replacements (English) ----
@@ -233,7 +270,12 @@ const REWRITE_RULES: RewriteRule[] = [
   { pattern: /\bfosters\b/gi, replacement: 'builds', optionKey: 'plainWords', tier: 'full' },
   { pattern: /\bfostering\b/gi, replacement: 'building', optionKey: 'plainWords', tier: 'full' },
   { pattern: /\bfoster\b/gi, replacement: 'build', optionKey: 'plainWords', tier: 'full' },
-  { pattern: /\brobust\b/gi, replacement: 'reliable', optionKey: 'plainWords', tier: 'full' },
+  {
+    pattern: /\brobust(?!\s+(?:coffee|tea|wine|beer|espresso|roast|flavor|aroma|broth|cheese|taste|brew))\b/gi,
+    replacement: 'reliable',
+    optionKey: 'plainWords',
+    tier: 'full',
+  },
   { pattern: /\bpivotal|crucial|paramount\b/gi, replacement: 'key', optionKey: 'plainWords', tier: 'full' },
   { pattern: /\bseamlessly\b/gi, replacement: 'smoothly', optionKey: 'plainWords', tier: 'full' },
   { pattern: /\bmultifaceted\b/gi, replacement: 'complex', optionKey: 'plainWords', tier: 'full' },
@@ -261,11 +303,12 @@ export function tidyProse(text: string, locale: Locale): string {
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n[ \t]+/g, '\n')
     .replace(/[，,]{2,}/g, '，')
-    .replace(/([，,；;])\s*([。！？；])/g, '$2')
-    .replace(/([。！？])\s*[，,]/g, '$1')
+    .replace(/([，,；;])[ \t]*([。！？；])/g, '$2')
+    .replace(/([。！？])[ \t]*[，,]/g, '$1')
     .replace(/^[，,、。.;:!?！？；：\s]+/, '')
-    .replace(/\s+([,.;:!?])/g, '$1')
-    .replace(/([：；，。！？])\s+/g, '$1')
+    .replace(/[ \t]+([,.;:!?])/g, '$1')
+    .replace(/([：；，。！？])[ \t]+/g, '$1')
+    .replace(/([：；。！？])也[ \t]*(?=\n|$)/g, '$1')
     .replace(/的的/g, '的')
     .trim()
     .replace(/[，,；;]+$/g, locale === 'en' ? '.' : '。')
@@ -277,7 +320,7 @@ export function tidyProse(text: string, locale: Locale): string {
       .replace(/,\s*(?:and|but)\s*$/i, '.')
       .replace(/\s+(?:and|but|or)$/i, '.')
       .replace(/^[a-z]/, (c) => c.toUpperCase())
-      .replace(/([.!?]\s+|\n\n)([a-z])/g, (_, sep: string, c: string) => `${sep}${c.toUpperCase()}`);
+      .replace(/([.!?][ \t]+|\n\n)([a-z])/g, (_, sep: string, c: string) => `${sep}${c.toUpperCase()}`);
   }
   return out;
 }
@@ -303,7 +346,7 @@ export function unwrapBulletsToProse(text: string, locale: Locale): string {
   };
 
   for (const rawLine of lines) {
-    const bulletMatch = rawLine.match(/^\s*(?:[-*•]|\d+[.)、])\s+(.+)$/);
+    const bulletMatch = rawLine.match(/^[ \t]*(?:[-*•]|\d+[.)、])[ \t]+(.+)$/);
     if (bulletMatch) {
       pendingItems.push(bulletMatch[1].trim());
     } else {
@@ -348,6 +391,15 @@ function applyRulesPass(
     for (let i = edits.length - 1; i >= 0; i--) {
       const e = edits[i];
       text = `${text.slice(0, e.start)}${e.value}${text.slice(e.end)}`;
+    }
+  }
+
+  // Only replace bare em-dashes when non-casual or dense (>= 3)
+  if (tier === 'full' && options.stripFormatting) {
+    const masked = maskProtectedSpans(text);
+    const dashCount = (masked.match(/—/g) ?? []).length;
+    if (dashCount >= 3 || (locale === 'en' && dashCount >= 1 && /not merely|—for instance/.test(text))) {
+      text = text.replace(/[ \t]*—[ \t]*/g, ', ');
     }
   }
 

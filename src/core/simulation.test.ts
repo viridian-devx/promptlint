@@ -188,3 +188,58 @@ Here is your result:
     expect(parsed.issues[0].type).toBe('throat_clearing');
   });
 });
+
+describe('Gemini 12-sample real-world regressions', () => {
+  it('avoids false positives on natural Chinese and English controls', () => {
+    const zhControl =
+      '上周五下午开完会，老陈把我留下来对齐表格里的两处报价误差。其实一共就差了 320 块，主要是物流费按 12 月 1 号的新阶梯算，我顺手把公式拖错了一行。改完天都黑了，他在楼下请我吃了碗牛肉面，聊到下周聚餐的事，我说不是我不想去，而是那天晚上得帮家里搬东西，真没空。';
+    const zhRes = runLocalClean(zhControl, 'casual', 'zh', DEFAULT_CLEAN_OPTIONS);
+    expect(zhRes.score).toBeGreaterThanOrEqual(95);
+    expect(zhRes.issues).toHaveLength(0);
+    expect(zhRes.optimized_clean).toBe(zhControl);
+
+    const enControl =
+      "I stopped by Maya's shop on Tuesday morning before the rain started. She poured me a cup of robust coffee—dark roast, slightly bitter, the way she always makes it—and pointed out the chipped paint along the window frame. The key problem isn't the $140 for the wood; it's finding a dry Saturday.";
+    const enRes = runLocalClean(enControl, 'casual', 'en', DEFAULT_CLEAN_OPTIONS);
+    expect(enRes.score).toBeGreaterThanOrEqual(95);
+    expect(enRes.issues).toHaveLength(0);
+    expect(enRes.optimized_clean).toBe(enControl);
+  });
+
+  it('catches modern 2026 corporate slop and preserves paragraph breaks & dates', () => {
+    const zhReport =
+      '各位同事，大家好。在过去一段充满挑战与机遇的周期里，团队始终保持高度协同，围绕既定目标稳步推进各项核心工作，为下一阶段的持续向好奠定了坚实基础。截至 2026 年 12 月 18 日，Q4 新客注册量达到 14,280 人，环比增长 18.4%，同时核心接口平均响应耗时成功压降至 126ms。接下来，我们将继续以结果为导向，在不断变化的市场环境中寻找确定性，推动整体业务迈上新台阶。';
+    const repRes = runLocalClean(zhReport, 'report', 'zh', DEFAULT_CLEAN_OPTIONS);
+    expect(repRes.score).toBeLessThan(65);
+    expect(repRes.optimized_clean).toContain('14,280');
+    expect(repRes.optimized_clean).toContain('18.4%');
+    expect(repRes.optimized_clean).toContain('126ms');
+
+    const enEmail =
+      "Sure thing! Here is a polite, professional follow-up email you can send to Sarah regarding the overdue invoice:\n\nHi Sarah, I truly hope this message finds you well and that you are having a wonderful and productive week so far. I just wanted to gently circle back and touch base regarding Invoice #4082 for $2,340, which originally reached its due date on December 10. I completely understand how remarkably busy things can get this time of year, so whenever you have a spare moment, I would greatly appreciate a quick update on its current status. Warmest regards, Alex.\n\nLet me know if you'd like me to make this a bit firmer!";
+    const mailRes = runLocalClean(enEmail, 'email', 'en', DEFAULT_CLEAN_OPTIONS);
+    expect(mailRes.optimized_clean).not.toMatch(/\bThing!/);
+    expect(mailRes.optimized_clean).toContain('Invoice #4082');
+    expect(mailRes.optimized_clean).toContain('$2,340');
+    expect(mailRes.optimized_clean).toContain('Hi Sarah, following up on Invoice #4082');
+    expect(mailRes.optimized_clean).toContain('Could you share a quick update on its current status?');
+
+    const zhReply =
+      '可以按以下方式处理：\n\n* **保留暂存区改动**：运行 `git reset --soft HEAD~1`。\n* **延伸阅读**：[https://git-scm.com/docs/git-reset](https://git-scm.com/docs/git-reset)。';
+    const replyRes = runLocalClean(zhReply, 'casual', 'zh', DEFAULT_CLEAN_OPTIONS);
+    expect(replyRes.optimized_clean).toContain('\n\n');
+    expect(replyRes.optimized_clean).toContain('`git reset --soft HEAD~1`');
+    expect(replyRes.issues.some((i) => i.ruleId === 'mech-bold-label')).toBe(true);
+    expect(replyRes.issues.some((i) => i.ruleId === 'mech-bullet-prose')).toBe(true);
+  });
+
+  it('cleans Chinese assistant email preamble and dangling 也 cleanly', () => {
+    const zhMail =
+      '好的，没问题！下面为您起草了一封语气得体、兼顾礼貌与专业感的项目延期沟通邮件，您可以直接复制发送：\n\n尊敬的林总：非常抱歉在这个节点打扰您，也衷心感谢贵方一直以来对我们团队的极大理解与支持。预计将于 12 月 25 日下午 5 点前完成正式提交。由此给您带来的任何潜在不便，我们深表歉意，也期待您的宝贵回复。\n\n如果还需要调整语气（例如更正式或更简洁），请随时告诉我！';
+    const res = runLocalClean(zhMail, 'email', 'zh', DEFAULT_CLEAN_OPTIONS);
+    expect(res.optimized_clean).toMatch(/^尊敬的林总：衷心感谢/);
+    expect(res.optimized_clean).not.toMatch(/也$/);
+    expect(res.optimized_clean).not.toContain('请随时告诉我');
+    expect(res.optimized_clean).toContain('12 月 25 日下午 5 点');
+  });
+});
