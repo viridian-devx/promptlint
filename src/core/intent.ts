@@ -45,7 +45,7 @@ export function detectUniversalIntent(text: string, scenario: Scenario): Univers
     return 'story';
   }
   if (
-    /(?:写|描写|描绘|记录|描述)(?:一点|一些|点|几句|一段|一篇|个)?[^。！？\n]{0,20}(?:感觉|感受|体验|心情|情绪|氛围|画面|场景|日常|经历|想法|念头|瞬间|样子|状态|回忆|片段|心境)|一段文字|一段话|散文|随笔|日记|描写|描绘|短文|小作文|\b(?:write|draft|capture|describe)\s+(?:a\s+)?(?:(?:bit|little|few|short|brief|quick|simple|plain|small|[a-z]+)\s+){0,3}(?:paragraph|passage|vignette|reflection|essay|piece|description|note|lines?|sentences?|thoughts?|mood|feeling|vibe|moment|scene)\b|\b(?:capture|describe)\s+(?:the\s+feeling|what\s+it\s+feels?\s+like|how\s+it\s+feels?)\b/i.test(
+    /(?:写|描写|描绘|记录|描述)(?:一点|一些|点|几句|一段|一篇|个)?[^。！？\n]{0,20}(?:感觉|感受|体验|心情|情绪|氛围|画面|场景|日常|经历|想法|念头|瞬间|样子|状态|回忆|片段|心境)|一段文字|一段话|散文|随笔|日记|描写|描绘|短文|小作文|\b(?:write|draft|capture|describe)\s+(?:a\s+)?(?:(?:bit|little|few|short|brief|quick|simple|plain|small|[a-z]+)\s+){0,3}(?:paragraph|passage|vignette|reflection|essay|piece|description|note|lines?|sentences?|thoughts?|mood|feeling|vibe|moment|scene)\b|\bwrite\s+(?:a\s+(?:bit|little)\s+)?about\b|\b(?:capture|describe)\s+(?:the\s+feeling|what\s+it\s+feels?\s+like|how\s+it\s+feels?)\b/i.test(
       text,
     )
   ) {
@@ -336,7 +336,7 @@ function extractTopic(rawText: string, intent: UniversalIntent): string | null {
     const zhSimple = rawText.match(/(?:描写|描绘|记录|写)(?:一点|一些|点)?(.{2,24}(?:感觉|感受|氛围|画面|场景|心情|情绪|体验|瞬间|想法|念头|回忆|日常|状态|片段|样子))/);
     if (zhSimple?.[1]) return zhSimple[1].replace(/^(?:一下|关于)\s*/, '').trim();
     const en = rawText.match(
-      /(?:write\s+(?:a\s+)?(?:(?:bit|little|few|short|brief|quick|simple|plain|small|[a-z]+)\s+){0,3}(?:paragraph|passage|piece|vignette|essay|description|note|lines?|sentences?|thoughts?)|describe|capture)\s+(?:about|on|of|capturing|describing)?\s*([^.,;!?\n]{3,56})/i,
+      /(?:write\s+(?:a\s+)?(?:(?:bit|little|few|short|brief|quick|simple|plain|small|[a-z]+)\s+){0,3}(?:paragraph|passage|piece|vignette|essay|description|note|lines?|sentences?|thoughts?)|write\s+(?:a\s+(?:bit|little)\s+)?about|describe|capture)\s+(?:about|on|of|capturing|describing)?\s*([^.,;!?\n]{3,80})/i,
     );
     if (en?.[1]) return en[1].trim();
   }

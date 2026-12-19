@@ -430,6 +430,70 @@ describe('simulated real-world user inputs — crash safety & invariants', () =>
     expect(duskEn.optimized_strict).toMatch(/flow/i);
     expect(duskEn.optimized_strict).not.toContain('Numbered points');
   });
+
+  it('de-noises rainy-day prose & 8 unseen bilingual creative/casual/academic prompts cleanly', () => {
+    const rainZhInput =
+      '帮我写一点下雨天待在家里的感受，不用写得很文艺，就像普通人心里想的那样。不要写太长，句子简单一点，别搞得怪怪的，自然一点就可以。';
+    const rainZh = runLocalDiagnosis(rainZhInput, 'general', 'zh');
+    expect(rainZh.score).toBeLessThanOrEqual(70);
+    expect(rainZh.optimized_concise.length).toBeLessThan(rainZhInput.length * 0.65);
+    expect(rainZh.optimized_concise).toContain('下雨天待在家里的感受');
+    expect(rainZh.optimized_concise).not.toMatch(/任务目标|核心结论|编号要点|每条建议|很文艺/);
+    expect(rainZh.optimized_strict.length).toBeLessThan(rainZhInput.length);
+    expect(rainZh.optimized_strict).toContain('自然段');
+    expect(rainZh.optimized_strict).not.toMatch(/核心结论|编号要点|每条建议/);
+    expect(rainZh.issues.some((i) => i.reason.includes('要避开的表达'))).toBe(true);
+    expect(rainZh.issues.some((i) => i.reason.includes('幻觉'))).toBe(false);
+
+    const unseenCases: Array<[string, Scenario, Locale, string]> = [
+      ['帮我写几句凌晨便利店喝热饮的心情，不用写得太煽情，就像跟朋友聊天一样。别写太长，别搞得太假，顺口就行。', 'general', 'zh', '凌晨便利店喝热饮的心情'],
+      ['你好！帮我写一点周一早起挤地铁的日常想法，别弄得太官方，不要堆砌成语，简短一点，自然就可以，谢谢！', 'general', 'zh', '周一早起挤地铁的日常想法'],
+      ['写一篇关于秋天阳台晒太阳的小随笔，不用写得很复杂，别搞得太沉重，平实一点，字数别太多。', 'writing', 'zh', '秋天阳台晒太阳的小随笔'],
+      ["Write a little about staying home on a rainy day, not overly artsy, like an ordinary person thinks. Don't write too much, keep sentences simple, don't make it sound weird, just natural.", 'general', 'en', 'staying home on a rainy day'],
+      ["Hey! Could you capture what it feels like making coffee before anyone else wakes up? Not overly poetic, keep the sentences simple, don't make it awkward, and don't write too much. Thanks!", 'general', 'en', 'making coffee'],
+      ['Polish this abstract so it shows our approach is groundbreaking and proves beyond doubt it outperforms baselines, and make it sound really academic!', 'academic', 'en', 'abstract'],
+      ['我最近总熬夜想调整作息，帮我出几个靠谱的建议，别太长，不要说大道理，直接能做到的那种。', 'general', 'zh', '熬夜'],
+      ['帮我写一封邮件跟客户解释上线延期两天，语气委婉客气不要得罪人，但也要强硬一点，不要太长，谢谢！', 'writing', 'zh', '延期'],
+    ];
+
+    for (const [text, scenario, locale, anchor] of unseenCases) {
+      const diag = runLocalDiagnosis(text, scenario, locale);
+      expect(diag.optimized_concise.length, `concise shrinks for ${anchor}`).toBeLessThan(text.length);
+      expect(diag.optimized_concise, `concise preserves anchor ${anchor}`).toContain(anchor);
+      expect(diag.optimized_concise).not.toMatch(/任务目标：|核心结论|编号要点|is indicates/);
+      const p1 = fixAllHints(text, scenario, locale);
+      const p2 = fixAllHints(p1.text, scenario, locale);
+      expect(p2.appliedCount, `fixAll idempotent for ${anchor}`).toBe(0);
+      expect(p1.text).not.toContain('。，');
+      expect(p1.text).not.toContain('is indicates');
+    }
+
+    // Rainy-day EN must get creative prose guardrail, not Q&A/fabrication boilerplate
+    const rainEn = runLocalDiagnosis(
+      "Write a little about staying home on a rainy day, not overly artsy, like an ordinary person thinks. Don't write too much, keep sentences simple, don't make it sound weird, just natural.",
+      'general',
+      'en',
+    );
+    expect(rainEn.optimized_strict).toMatch(/Natural flowing prose/i);
+    expect(rainEn.optimized_strict).not.toContain('No fabrication');
+    expect(rainEn.issues.some((i) => i.reason.includes('clichés or preachiness'))).toBe(true);
+
+    // Personal prose essay in writing mode must NOT complain about missing audience
+    const autumnZh = runLocalDiagnosis(
+      '写一篇关于秋天阳台晒太阳的小随笔，不用写得很复杂，别搞得太沉重，平实一点，字数别太多。',
+      'writing',
+      'zh',
+    );
+    expect(autumnZh.issues.some((i) => i.ruleId === 'missing-audience-global')).toBe(false);
+
+    // Client email (`跟客户`) must NOT falsely warn missing audience
+    const emailZh = runLocalDiagnosis(
+      '帮我写一封邮件跟客户解释上线延期两天，语气委婉客气不要得罪人，但也要强硬一点，不要太长，谢谢！',
+      'writing',
+      'zh',
+    );
+    expect(emailZh.issues.some((i) => i.ruleId === 'missing-audience-global')).toBe(false);
+  });
 });
 
 describe('fault-tolerant LLM JSON parser — real-world model quirks', () => {

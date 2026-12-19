@@ -476,7 +476,7 @@ const CONSTRAINT_HINT_REGEX =
   /(禁编造|严禁编造|禁止编造|不得编造|禁止伪造|严禁伪造|不要编造|不确定|未知|无法确认|幻觉|迎合|客套|开场白|仅据原文|仅基于|严格依据|禁改无关代码|禁止重构|禁止泄露|防注入|未提及|do not fabricate|never fabricate|never invent|don't guess|do not guess|no fluff|no preamble|hallucinat|uncertain|cite provided|only use|grounded|untrusted data|minimal diff|constraints?[:：]|约束[:：]|安全[:：])/i;
 
 const AUDIENCE_HINT_REGEX =
-  /(面向|读者|受众|发给客户|给老板|给工程师|给团队|beginner|developer|engineer|executive|customer|client|reader|audience|b2b|b2c)/i;
+  /(面向|读者|受众|发给客户|跟客户|向客户|对客户|给客户|致客户|给老板|给领导|给同事|给朋友|给工程师|给团队|beginner|developer|engineer|executive|customer|client|reader|audience|b2b|b2c)/i;
 
 const SCENARIO_FORMAT_SUGGESTION: Record<Scenario, Record<Locale, string>> = {
   general: {
@@ -692,8 +692,8 @@ export function runLocalLint(
     });
   }
 
-  // 5. Missing audience hint for writing tasks
-  if (scenario === 'writing' && text.length >= 16 && !AUDIENCE_HINT_REGEX.test(scanText)) {
+  // 5. Missing audience hint for non-creative writing tasks
+  if (scenario === 'writing' && !isCreativeIntent && text.length >= 16 && !AUDIENCE_HINT_REGEX.test(scanText)) {
     hints.push({
       id: 'missing-audience-global',
       ruleId: 'missing-audience-global',
@@ -711,8 +711,9 @@ export function runLocalLint(
     });
   }
 
-  // 6. Wall-of-text structure hint for long single-paragraph prompts
-  if (text.length >= 120 && !text.includes('\n')) {
+  // 6. Wall-of-text structure hint for long single-paragraph prompts (English needs ~2× chars for same density)
+  const wallThreshold = promptLocale === 'en' ? 240 : 120;
+  if (text.length >= wallThreshold && !text.includes('\n')) {
     hints.push({
       id: 'wall-of-text-global',
       ruleId: 'wall-of-text-global',

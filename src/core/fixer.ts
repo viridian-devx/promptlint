@@ -148,7 +148,11 @@ const VAGUE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/帮我写一下/g, '写'],
   [/简单介绍(?:一下)?|给我说说/g, '概括'],
   [/等等|之类的|什么的|诸如此类/g, ''],
-  [/颠覆性|史无前例|完美证明|毫无疑问/g, '表明'],
+  [/颠覆性|史无前例/g, ''],
+  [/完美证明|毫无疑问(?:证明)?/g, '表明'],
+  [/不要(?:说|讲)(?:太多)?大道理/g, '不说教'],
+  [/简短一点/g, '简短'],
+  [/平实一点/g, '平实'],
   [/几百个?字/g, '几百字'],
   [/几十个?字/g, '几十字'],
   [/几千个?字/g, '几千字'],
@@ -173,14 +177,17 @@ const VAGUE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\b(?:as much as possible|if possible|maybe|perhaps|somewhat|somehow|kind of|sort of|a bit|a little|pretty much|or so|and stuff)\b/gi, ''],
   [/\b(?:roughly|approximately)\b/gi, ''],
   [/\b(?:as detailed as possible|very detailed|comprehensive|exhaustive|thorough|in[- ]depth|all details|don't miss anything|everything about)\b/gi, ''],
-  [/\b(?:make it better|improve (?:it|this)|polish (?:it|this))\b/gi, 'tighten'],
+  [/\b(?:make it better)\b/gi, 'tighten'],
+  [/\b(?:improve|polish) this\b/gi, 'edit this'],
+  [/\b(?:improve|polish) it\b/gi, 'edit it'],
   [/\b(?:professional tone|engaging|catchy|nice|amazing|good enough)\b/gi, ''],
   [/\b(?:appropriately|reasonably|properly)\b/gi, ''],
   [/\b(?:help me look at|look at this|check this)\b/gi, 'inspect'],
   [/\bwrite something\b/gi, 'draft'],
   [/\btell me about\b/gi, 'summarize'],
   [/\b(?:etc\.?|and so on|and more|things like that|stuff)\b/gi, ''],
-  [/\b(?:revolutionary|groundbreaking|proves beyond doubt|miraculous)\b/gi, 'indicates'],
+  [/\b(?:revolutionary|groundbreaking|miraculous)\b/gi, 'notable'],
+  [/\bproves? beyond doubt\b/gi, 'indicates'],
   [/\bobviously|everyone knows\b/gi, ''],
   [/\ba few hundred words\b/gi, '300–500 words'],
   [/\ba few days\b/gi, '{{days}} days'],
@@ -204,6 +211,7 @@ export function tidyPunctuation(text: string): string {
     .replace(/([,.;:!?]){2,}/g, '$1')
     .replace(/\band\s*([,.!?])/gi, '$1')
     .replace(/[，,]\s*([。！？；])/g, '$1')
+    .replace(/([。！？；])\s*[，,]/g, '$1')
     .replace(/[，,]\s*(\n|$)/g, '$1')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/^(?:请你?扮演一位?|作为一名|你是一个|act as (?:a|an)|you are (?:a|an))[，,。.!?\s！？]*$/gim, '')

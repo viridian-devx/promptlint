@@ -36,19 +36,32 @@ const DENOISE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/随便(?:写|弄|编|给|找|做|选|说|来)(?:一点|几个|一个|点)?(?:就行|吧)?[，,。！]*/g, ''],
   [/嗯[，,。]|呃[，,。]|然后(?=[，,字再就]|$)|然后[，,]/g, ''],
   [/\s*[哈啊嘛啦咯](?=[，,。！？!\s]|$)/g, ''],
+  [/帮我写(?:一点|一些|点|几句)/g, '写'],
   [/帮我把/g, '把'],
   [/帮我/g, ''],
   [/尽量|尽可能/g, ''],
   [/差不多(?:吧|就行)?|大概|大致上?|好像|左右的?/g, ''],
   [/不用(?:写得|说得|讲得|弄得)?特别?(?:好|厉害|复杂|专业|正式)[，,。]?/g, ''],
+  [/不用(?:写|弄|搞|说)得(?:很|太)?([^\s，,。！？；]{1,6})/g, '不$1'],
+  [/(?:别|不要)(?:搞|弄|写|说)得(?:很|太)?怪怪的/g, '别生硬'],
+  [/(?:别|不要)(?:搞|弄|写|说)得(?:很|太)?(假|刻意|造作|别扭|生硬|夸张|肉麻|油腻|书面|官方|学术|复杂|沉重|压抑|悲伤)/g, '别$1'],
+  [/(?:就像|像)普通人(?:平时)?心里想的那样/g, '普通人口吻'],
+  [/(?:就像|像)跟朋友聊天一样/g, '聊天口吻'],
+  [/(?:就像|像)日常随手记的?/g, '随笔口吻'],
+  [/句子(?:再)?简单(?:一点|些|点)/g, '短句'],
+  [/长短随便[，,]?|篇幅随意[，,]?|字数随便[，,]?|字数随意[，,]?/g, ''],
+  [/不要好多成语堆在一起|不要堆砌成语|少用成语/g, '少成语'],
+  [/平平常常(?:就可以|就好|就行)?/g, '平实'],
+  [/读着?顺口(?:一点)?(?:就可以|就好|就行)?/g, '顺口'],
+  [/写(?:得)?真实一点/g, '真实'],
   [/([，,。]\s*)也(?=[自轻简稳真])/g, '$1'],
-  [/看着自然一点(?:就好)?/g, '自然'],
-  [/自然一点(?:就好)?/g, '自然'],
+  [/看着自然一点(?:就可以|就好|就行)?/g, '自然'],
+  [/自然一点(?:就可以|就好|就行)?/g, '自然'],
   [/不要那种一看就是\s*(?:AI|ai)\s*写出来很生硬的话/g, '无生硬 AI 味'],
   [/一看就是\s*(?:AI|ai)\s*写出来/g, 'AI 味'],
   [/钱也别花太多/g, '省钱'],
   [/不要太吓人/g, '不吓人'],
-  [/不要太长|不用太长|别太长|字数别太多/g, '简短'],
+  [/不要写太长|别写太长|不要弄太长|别写太多|不要太长|不用太长|别太长|字数别太多/g, '简短'],
   [/字数简短/g, '简短'],
   [/别太累/g, '不累'],
   [/别太辣/g, '不辣'],
@@ -56,6 +69,9 @@ const DENOISE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/别太贵/g, '省钱'],
   [/别太偏/g, '别太偏'],
   [/别太像广告/g, '去广告感'],
+  [/不要(?:说|讲)(?:太多)?大道理/g, '不说教'],
+  [/简短一点/g, '简短'],
+  [/平实一点/g, '平实'],
   [/轻松一点/g, '轻松'],
   [/真实一点/g, '真实'],
   [/客观一点/g, '客观'],
@@ -68,11 +84,15 @@ const DENOISE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/最好/g, ''],
   [/什么的|之类的|等等/g, ''],
   [/([一-龥])吧(?=[，,。！？!\s]|$)/g, '$1'],
-  [/([一-龥])就行(?=[，,。！？!\s]|$)/g, '$1'],
+  [/颠覆性很强[、，,]?|颠覆性的?/g, ''],
+  [/毫无疑问证明了/g, '表明'],
+  [/顺便帮我补充几篇最新的顶会文献支撑一下/g, '标注待补文献'],
+  [/([一-龥])(?:就可以|就好|就行)(?=[，,。！？!\s]|$)/g, '$1'],
 
   // ---- English: greetings, meta-openers, personas, pep talk, loose fillers ----
   [/\b(?:hi|hello|hey)(?: there)?[!,.]*\s+/gi, ''],
   [/\b(?:i just want (?:ai|you) to|i want you to|could you please|would you please|can you please|i would (?:really |greatly )?appreciate(?: it)?(?: if you)?|i need you to|kindly)\s+/gi, ''],
+  [/^(?:could|would|can) you\s+(?=(?:write|capture|describe|draft|polish|rewrite|summarize|translate|explain|help|make)\b)/gi, ''],
   [/(?:(?:you are|act as) (?:a|an)|\bas (?:a|an)) (?:world[- ]class|senior|expert|seasoned|top[- ]tier|experienced|master)[^.,;\n]{0,80}(?:[.,;]\s*|$)/gi, ''],
   [/with \d+\+?\s*years? of (?:hands-on |industry )?experience[.,;]?\s*/gi, ''],
   [/take a deep breath[.,!]?\s*/gi, ''],
@@ -97,18 +117,19 @@ const DENOISE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\b(?:maybe|perhaps|as much as possible|if possible|as detailed as possible|very detailed|don't miss anything)\s*/gi, ''],
   [/\ba few hundred words\b/gi, '300–500 words'],
   [/\bjust\s+/gi, ''],
-  // Academic / prose tightening (strictly shorter)
-  [/\bproves beyond doubt\b/gi, 'shows'],
-  [/\bgroundbreaking\b/gi, 'novel'],
-  [/\bmake it sound really academic!?/gi, 'neutral academic tone.'],
-  [/\bnot overly flowery\b/gi, 'plain'],
+  // Academic / prose tightening (strictly shorter & generalized)
+  [/\bproves? beyond doubt\b/gi, 'indicates'],
+  [/\bgroundbreaking\b/gi, 'notable'],
+  [/\bto back it up\b/gi, ''],
+  [/\b(?:and )?make it sound (?:really )?academic!?/gi, 'in neutral academic tone.'],
+  [/\bdon't make it (?:sound )?(?:too )?([a-z-]+)\b/gi, 'not $1'],
+  [/\bkeep (?:the )?sentences? simple\b/gi, 'short sentences'],
+  [/\blike (?:a |an )?(?:normal|regular|ordinary) person (?:thinks|would think|talking)\b/gi, 'everyday voice'],
+  [/\bdon't write too much\b/gi, 'brief'],
+  [/\bnot overly (?:flowery|artsy|pretentious|poetic|dramatic|wordy|formal)\b/gi, 'plain'],
   [/\bplain and realistic\b/gi, 'realistic'],
-  [/\bavoid idioms and purple prose\b/gi, 'no idioms/clichés'],
-  [/不用写得很华丽/g, '不华丽'],
-  [/平平常常就好/g, '平常'],
-  [/长短随便[，,]?/g, ''],
-  [/读着顺口就行/g, '顺口'],
-  [/不要好多成语堆在一起/g, '少用成语'],
+  [/\bavoid (?:piling up )?idioms(?: and purple prose)?\b/gi, 'no idioms/clichés'],
+  [/\b(?:really|very|super|extremely|truly|totally|basically|actually|honestly|literally)\s+/gi, ''],
 ];
 
 /**
@@ -135,6 +156,7 @@ export function denoisePrompt(raw: string, locale: Locale): string {
       if (nextSlice.length <= originalSlice.length) {
         edits.push({ start: m.index, end: m.index + m[0].length, value: nextSlice });
       }
+      if (!pattern.global) break;
     }
     if (edits.length > 0) {
       for (let i = edits.length - 1; i >= 0; i--) {
@@ -174,7 +196,7 @@ export function denoisePrompt(raw: string, locale: Locale): string {
 }
 
 const MICRO_GUARDRAIL: Record<UniversalIntent, Record<Locale, string>> = {
-  prose: { zh: '自然段正文，禁编套话', en: 'Flowing prose, no clichés' },
+  prose: { zh: '自然段直出，禁套话', en: 'Natural flowing prose; no clichés' },
   story: { zh: '直接输出正文', en: 'Story only' },
   travel: { zh: '不确定价格标[待核实]', en: 'Flag uncertain prices [verify]' },
   learning: { zh: '分周列任务', en: 'Weekly steps' },
@@ -223,7 +245,13 @@ function buildCompactBounded(
 
   const guard = (MICRO_GUARDRAIL[slots.intent] ?? MICRO_GUARDRAIL.general)[locale];
   const baseCheck = denoised.toLowerCase();
-  if (!baseCheck.includes(guard.toLowerCase().slice(0, 4))) {
+  const guardKey = guard.toLowerCase().split(/[;；,，]/)[0].trim();
+  if (
+    slots.intent === 'prose' &&
+    (/clich[eé]/i.test(baseCheck) || /套话/.test(denoised))
+  ) {
+    parts.push(locale === 'en' ? 'Natural flowing prose only' : '自然段直出');
+  } else if (!baseCheck.includes(guardKey)) {
     parts.push(guard);
   }
 
