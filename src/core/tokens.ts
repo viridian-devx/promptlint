@@ -40,24 +40,3 @@ export function countLines(text: string): number {
   if (!text) return 0;
   return text.split(/\r\n|\r|\n/).length;
 }
-
-const PLACEHOLDER_REGEX =
-  /(\{\{[^{}\n]{1,40}\}\}|\{[A-Za-z_][A-Za-z0-9_]{0,30}\}|<[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\-\s\u4e00-\u9fff]{0,20}>|\[(?:粘贴|输入|此处|填入|替换|上传|附上|paste|insert|your)[^\]\n]{0,24}\])/gi;
-
-/**
- * Extracts template placeholders (e.g. {{topic}}, {code}, <input>, [粘贴代码])
- * so PromptLint can verify the optimized output preserves user variables.
- */
-export function extractPlaceholders(text: string): string[] {
-  const matches = text.match(PLACEHOLDER_REGEX) ?? [];
-  const seen = new Set<string>();
-  const unique: string[] = [];
-  for (const raw of matches) {
-    const normalized = raw.trim();
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
-      unique.push(normalized);
-    }
-  }
-  return unique;
-}

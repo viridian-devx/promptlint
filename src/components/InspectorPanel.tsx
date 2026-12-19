@@ -13,46 +13,42 @@ import {
   TriangleAlert,
   Wand2,
 } from 'lucide-react';
-import {
-  computeDiff,
-  computeDiffMetrics,
-  formatDeltaPercent,
-} from '../core/diff';
+import { canFixIssue, getFixLabel } from '../core/cleaner';
+import { computeDiff, computeDiffMetrics, formatDeltaPercent } from '../core/diff';
 import { buildMarkdownReport, downloadMarkdownFile } from '../core/export';
-import { canFixIssue, getFixLabel } from '../core/fixer';
 import { ISSUE_LABELS, SOURCE_LABELS, UI_COPY } from '../core/i18n';
 import {
   ISSUE_TYPE_STYLE,
   type AnalysisSource,
   type AnalysisUsage,
-  type DiagnosisResult,
+  type CleanResult,
+  type ContentMode,
   type DiffGranularity,
   type DiffLayout,
   type DiffTarget,
   type IssueType,
   type Locale,
   type OutputTab,
-  type PromptIssue,
-  type Scenario,
+  type TextIssue,
 } from '../core/types';
 
 interface InspectorPanelProps {
   locale: Locale;
   originalInput: string;
-  scenario: Scenario;
+  mode: ContentMode;
   source: AnalysisSource | null;
   model?: string;
   usage?: AnalysisUsage;
-  result: DiagnosisResult | null;
+  result: CleanResult | null;
   isLoading: boolean;
   activeTab: OutputTab;
   onTabChange: (tab: OutputTab) => void;
   onQuoteHover: (quote: string | null) => void;
-  onFixIssue: (issue: PromptIssue) => void;
-  onFixAll: () => void;
+  onFixIssue: (issue: TextIssue) => void;
+  onCleanAll: () => void;
   fixableCount: number;
   onApplyToInput: (text: string) => void;
-  onCopyMetaPrompt: () => void;
+  onCopyWebAi: () => void;
   onNotify: (title: string, detail?: string) => void;
 }
 
@@ -70,7 +66,6 @@ function ScoreRing({ score }: { score: number }) {
       : clamped >= 50
         ? 'rgb(var(--accent-amber))'
         : 'rgb(var(--accent-crimson))';
-
   const textClass =
     clamped >= 75
       ? 'text-accent-sage'
@@ -102,9 +97,7 @@ function ScoreRing({ score }: { score: number }) {
           style={{ transition: 'stroke-dashoffset 480ms cubic-bezier(0.22, 1, 0.36, 1)' }}
         />
       </svg>
-      <span
-        className={`absolute font-mono text-xl font-semibold tracking-tight tabular-nums ${textClass}`}
-      >
+      <span className={`absolute font-mono text-xl font-semibold tabular-nums ${textClass}`}>
         {clamped}
       </span>
     </div>
@@ -114,7 +107,7 @@ function ScoreRing({ score }: { score: number }) {
 export function InspectorPanel({
   locale,
   originalInput,
-  scenario,
+  mode,
   source,
   model,
   usage,
@@ -124,15 +117,15 @@ export function InspectorPanel({
   onTabChange,
   onQuoteHover,
   onFixIssue,
-  onFixAll,
+  onCleanAll,
   fixableCount,
   onApplyToInput,
-  onCopyMetaPrompt,
+  onCopyWebAi,
   onNotify,
 }: InspectorPanelProps) {
   const t = UI_COPY[locale];
   const [filterType, setFilterType] = useState<'all' | IssueType>('all');
-  const [diffTarget, setDiffTarget] = useState<DiffTarget>('concise');
+  const [diffTarget, setDiffTarget] = useState<DiffTarget>('clean');
   const [diffGranularity, setDiffGranularity] = useState<DiffGranularity>(
     locale === 'en' ? 'word' : 'char',
   );
@@ -142,9 +135,7 @@ export function InspectorPanel({
   const typeCounts = useMemo(() => {
     const map: Partial<Record<IssueType, number>> = {};
     if (!result) return map;
-    for (const issue of result.issues) {
-      map[issue.type] = (map[issue.type] ?? 0) + 1;
-    }
+    for (const issue of result.issues) map[issue.type] = (map[issue.type] ?? 0) + 1;
     return map;
   }, [result]);
 
@@ -153,41 +144,40 @@ export function InspectorPanel({
 
   const displayIssues = useMemo(() => {
     if (!result) return [];
-    if (effectiveFilter === 'all') return result.issues;
-    return result.issues.filter((i) => i.type === effectiveFilter);
+    return effectiveFilter === 'all'
+      ? result.issues
+      : result.issues.filter((i) => i.type === effectiveFilter);
   }, [result, effectiveFilter]);
 
-  const conciseMetrics = useMemo(
-    () => (result ? computeDiffMetrics(originalInput, result.optimized_concise) : null),
-    [originalInput, result],
+  const cleanMetrics = useMemo(
+    () => (result ? computeDiffMetrics(originalInput, result.optimized_clean, locale) : null),
+    [originalInput, result, locale],
   );
-  const strictMetrics = useMemo(
-    () => (result ? computeDiffMetrics(originalInput, result.optimized_strict) : null),
-    [originalInput, result],
+  const lightMetrics = useMemo(
+    () => (result ? computeDiffMetrics(originalInput, result.optimized_light, locale) : null),
+    [originalInput, result, locale],
   );
 
-  const currentRewriteText = useMemo(() => {
+  const currentText = useMemo(() => {
     if (!result) return '';
-    if (activeTab === 'strict') return result.optimized_strict;
+    if (activeTab === 'light') return result.optimized_light;
     if (activeTab === 'diff') {
-      return diffTarget === 'concise' ? result.optimized_concise : result.optimized_strict;
+      return diffTarget === 'clean' ? result.optimized_clean : result.optimized_light;
     }
-    return result.optimized_concise;
+    return result.optimized_clean;
   }, [activeTab, diffTarget, result]);
 
   const activeMetrics = useMemo(() => {
     if (!result) return null;
-    if (activeTab === 'strict') return strictMetrics;
-    if (activeTab === 'diff') {
-      return diffTarget === 'concise' ? conciseMetrics : strictMetrics;
-    }
-    return conciseMetrics;
-  }, [activeTab, diffTarget, conciseMetrics, strictMetrics, result]);
+    if (activeTab === 'light') return lightMetrics;
+    if (activeTab === 'diff') return diffTarget === 'clean' ? cleanMetrics : lightMetrics;
+    return cleanMetrics;
+  }, [activeTab, diffTarget, cleanMetrics, lightMetrics, result]);
 
   const diffChanges = useMemo(() => {
     if (!result || activeTab !== 'diff') return [];
     const targetText =
-      diffTarget === 'concise' ? result.optimized_concise : result.optimized_strict;
+      diffTarget === 'clean' ? result.optimized_clean : result.optimized_light;
     return computeDiff(originalInput, targetText, diffGranularity);
   }, [activeTab, diffGranularity, diffTarget, originalInput, result]);
 
@@ -203,9 +193,8 @@ export function InspectorPanel({
         </div>
         <div className="mt-6 h-10 w-full rounded-xl bg-surface-2 animate-pulse" />
         <div className="mt-5 space-y-3 animate-pulse">
-          <div className="h-20 rounded-xl bg-surface-2/70" />
-          <div className="h-20 rounded-xl bg-surface-2/70" />
-          <div className="h-20 rounded-xl bg-surface-2/70" />
+          <div className="h-24 rounded-xl bg-surface-2/70" />
+          <div className="h-24 rounded-xl bg-surface-2/70" />
         </div>
       </section>
     );
@@ -217,9 +206,7 @@ export function InspectorPanel({
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
           <Sparkles className="h-5 w-5" />
         </div>
-        <h3 className="mt-4 text-sm font-semibold text-ink-primary">
-          {t.diagEmptyTitle}
-        </h3>
+        <h3 className="mt-4 text-sm font-semibold text-ink-primary">{t.diagEmptyTitle}</h3>
         <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-ink-muted">
           {t.diagEmptyDesc}
         </p>
@@ -229,18 +216,13 @@ export function InspectorPanel({
 
   const clamped = Math.max(0, Math.min(100, result.score));
   const scoreLabel =
-    clamped >= 75
-      ? t.scoreLabels.good
-      : clamped >= 50
-        ? t.scoreLabels.mid
-        : t.scoreLabels.bad;
+    clamped >= 75 ? t.scoreLabels.good : clamped >= 50 ? t.scoreLabels.mid : t.scoreLabels.bad;
   const scorePillTone =
     clamped >= 75
       ? 'bg-accent-sage/12 text-accent-sage'
       : clamped >= 50
         ? 'bg-accent-amber/12 text-accent-amber'
         : 'bg-accent-crimson/12 text-accent-crimson';
-
   const deltaTone =
     activeMetrics.charDeltaPct < 0
       ? 'text-accent-sage bg-accent-sage/10'
@@ -260,29 +242,15 @@ export function InspectorPanel({
   };
 
   const handleExportMarkdown = () => {
-    const md = buildMarkdownReport({
-      input: originalInput,
-      scenario,
-      source,
-      model,
-      locale,
-      result,
-    });
+    const md = buildMarkdownReport({ input: originalInput, mode, source, model, locale, result });
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    const filename = `promptlint-${stamp}.md`;
+    const filename = `slopclean-${stamp}.md`;
     downloadMarkdownFile(filename, md);
     onNotify(t.toasts.exportedMd, filename);
   };
 
   const handleCopyMarkdown = () => {
-    const md = buildMarkdownReport({
-      input: originalInput,
-      scenario,
-      source,
-      model,
-      locale,
-      result,
-    });
+    const md = buildMarkdownReport({ input: originalInput, mode, source, model, locale, result });
     void handleCopy(md, 'md', ' Markdown');
   };
 
@@ -291,34 +259,27 @@ export function InspectorPanel({
       id: 'issues',
       label: t.tabIssues,
       badge: String(result.issues.length),
-      badgeTone:
-        result.issues.length === 0
-          ? 'text-accent-sage'
-          : 'text-ink-muted',
+      badgeTone: result.issues.length === 0 ? 'text-accent-sage' : 'text-ink-muted',
     },
     {
-      id: 'concise',
-      label: t.tabConcise,
-      badge: conciseMetrics ? formatDeltaPercent(conciseMetrics.charDeltaPct) : undefined,
-      badgeTone: conciseMetrics && conciseMetrics.charDeltaPct < 0 ? 'text-accent-sage' : 'text-ink-muted',
+      id: 'clean',
+      label: t.tabClean,
+      badge: cleanMetrics ? formatDeltaPercent(cleanMetrics.charDeltaPct) : undefined,
+      badgeTone: cleanMetrics && cleanMetrics.charDeltaPct < 0 ? 'text-accent-sage' : 'text-ink-muted',
     },
     {
-      id: 'strict',
-      label: t.tabStrict,
-      badge: strictMetrics ? formatDeltaPercent(strictMetrics.charDeltaPct) : undefined,
-      badgeTone: 'text-ink-muted',
+      id: 'light',
+      label: t.tabLight,
+      badge: lightMetrics ? formatDeltaPercent(lightMetrics.charDeltaPct) : undefined,
+      badgeTone: lightMetrics && lightMetrics.charDeltaPct < 0 ? 'text-accent-sage' : 'text-ink-muted',
     },
-    {
-      id: 'diff',
-      label: t.tabDiff,
-    },
+    { id: 'diff', label: t.tabDiff },
   ];
 
   return (
     <section className="studio-sheet flex min-h-[520px] flex-col animate-panel-in">
-      {/* Hero Score Header */}
       <div className="flex flex-col gap-4 border-b border-line-subtle p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="flex items-center gap-4 min-w-0">
+        <div className="flex min-w-0 items-center gap-4">
           <ScoreRing score={clamped} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -334,9 +295,9 @@ export function InspectorPanel({
                   {usage.latencyMs}ms
                 </span>
               )}
-              {usage?.totalTokens !== undefined && (
+              {cleanMetrics && (
                 <span className="font-mono text-[10.5px] text-ink-muted tabular-nums">
-                  {usage.totalTokens} tok
+                  {cleanMetrics.originalReadLabel} → {cleanMetrics.cleanedReadLabel}
                 </span>
               )}
             </div>
@@ -349,7 +310,7 @@ export function InspectorPanel({
         {fixableCount > 0 && (
           <button
             type="button"
-            onClick={onFixAll}
+            onClick={onCleanAll}
             className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-brand/35 bg-brand/10 px-3.5 text-xs font-semibold text-brand transition hover:bg-brand/18"
           >
             <Wand2 className="h-3.5 w-3.5" />
@@ -358,12 +319,8 @@ export function InspectorPanel({
         )}
       </div>
 
-      {/* Unified Segmented Tabs */}
       <div className="border-b border-line-subtle px-5 py-3 sm:px-6">
-        <div
-          className="grid grid-cols-4 gap-1 rounded-xl bg-surface-2 p-1"
-          role="tablist"
-        >
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-surface-2 p-1" role="tablist">
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -395,11 +352,9 @@ export function InspectorPanel({
         </div>
       </div>
 
-      {/* Active Tab Content */}
       <div className="flex flex-1 flex-col p-5 sm:p-6">
         {activeTab === 'issues' && (
           <div className="flex flex-1 flex-col gap-4 animate-panel-in">
-            {/* Subtle filter pills */}
             {result.issues.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -443,12 +398,10 @@ export function InspectorPanel({
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-sage/15 text-accent-sage">
                   <Check className="h-5 w-5" />
                 </div>
-                <p className="mt-3 text-sm font-medium text-ink-primary">
-                  {t.issuesClean}
-                </p>
+                <p className="mt-3 text-sm font-medium text-ink-primary">{t.issuesClean}</p>
                 <button
                   type="button"
-                  onClick={() => onTabChange('diff')}
+                  onClick={() => onTabChange('clean')}
                   className="mt-4 inline-flex items-center gap-1 rounded-full bg-surface-1 px-3.5 py-1.5 text-xs font-medium text-ink-primary shadow-sm transition hover:bg-surface-2"
                 >
                   {t.viewRewrite}
@@ -459,17 +412,7 @@ export function InspectorPanel({
                 {displayIssues.map((issue, idx) => {
                   const style = ISSUE_TYPE_STYLE[issue.type];
                   const fixable = canFixIssue(issue);
-                  const fixLabel =
-                    getFixLabel(issue.ruleId, issue.type, locale) ??
-                    (issue.type === 'missing_format'
-                      ? locale === 'en'
-                        ? 'Add format'
-                        : '补全格式'
-                      : issue.type === 'missing_constraint'
-                        ? locale === 'en'
-                          ? 'Add guardrails'
-                          : '补全约束'
-                        : t.fixWord);
+                  const fixLabel = getFixLabel(issue.ruleId, locale) ?? t.fixWord;
 
                   return (
                     <article
@@ -524,7 +467,7 @@ export function InspectorPanel({
               <div className="mt-auto flex justify-end pt-2">
                 <button
                   type="button"
-                  onClick={() => onTabChange('concise')}
+                  onClick={() => onTabChange('clean')}
                   className="inline-flex items-center gap-1 text-xs font-medium text-brand transition hover:opacity-80"
                 >
                   {t.viewRewrite}
@@ -534,9 +477,8 @@ export function InspectorPanel({
           </div>
         )}
 
-        {(activeTab === 'concise' || activeTab === 'strict' || activeTab === 'diff') && (
+        {(activeTab === 'clean' || activeTab === 'light' || activeTab === 'diff') && (
           <div className="flex flex-1 flex-col gap-4 animate-panel-in">
-            {/* Compression metrics + Action toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-ink-secondary tabular-nums">
                 <span>
@@ -544,20 +486,20 @@ export function InspectorPanel({
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 opacity-45" />
                 <span className="font-semibold text-ink-primary">
-                  {activeMetrics.optimizedChars} {t.chars}
+                  {activeMetrics.cleanedChars} {t.chars}
                 </span>
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${deltaTone}`}>
                   {formatDeltaPercent(activeMetrics.charDeltaPct)}
                 </span>
                 <span className="hidden text-[11px] text-ink-muted sm:inline">
-                  ~{activeMetrics.originalTokens}→{activeMetrics.optimizedTokens} {t.estTokens}
+                  {t.readTime} {activeMetrics.originalReadLabel}→{activeMetrics.cleanedReadLabel}
                 </span>
               </div>
 
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={onCopyMetaPrompt}
+                  onClick={onCopyWebAi}
                   title={t.copyWebAiTitle}
                   className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
                 >
@@ -566,7 +508,7 @@ export function InspectorPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onApplyToInput(currentRewriteText)}
+                  onClick={() => onApplyToInput(currentText)}
                   title={t.applyBackTitle}
                   className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
                 >
@@ -597,11 +539,11 @@ export function InspectorPanel({
                   type="button"
                   onClick={() =>
                     void handleCopy(
-                      currentRewriteText,
+                      currentText,
                       'main',
-                      activeTab === 'strict' || (activeTab === 'diff' && diffTarget === 'strict')
-                        ? t.tabStrict
-                        : t.tabConcise,
+                      activeTab === 'light' || (activeTab === 'diff' && diffTarget === 'light')
+                        ? t.tabLight
+                        : t.tabClean,
                     )
                   }
                   className="ml-1 inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink-primary px-3 text-xs font-medium text-surface-1 transition hover:opacity-90"
@@ -616,13 +558,13 @@ export function InspectorPanel({
               </div>
             </div>
 
-            {activeMetrics.missingPlaceholders.length > 0 && (
+            {activeMetrics.droppedNumbers.length > 0 && (
               <div className="flex items-start gap-2 rounded-xl border border-accent-amber/30 bg-accent-amber/10 px-3.5 py-2.5 text-xs text-accent-amber">
                 <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <div>
                   {t.placeholderWarn}{' '}
                   <code className="font-mono font-semibold">
-                    {activeMetrics.missingPlaceholders.join(', ')}
+                    {activeMetrics.droppedNumbers.join(', ')}
                   </code>
                 </div>
               </div>
@@ -634,25 +576,25 @@ export function InspectorPanel({
                   <div className="inline-flex rounded-lg bg-surface-2 p-0.5 text-[11px]">
                     <button
                       type="button"
-                      onClick={() => setDiffTarget('concise')}
+                      onClick={() => setDiffTarget('clean')}
                       className={`rounded-md px-2.5 py-1 font-medium transition ${
-                        diffTarget === 'concise'
+                        diffTarget === 'clean'
                           ? 'bg-surface-1 text-ink-primary shadow-sm'
                           : 'text-ink-muted hover:text-ink-primary'
                       }`}
                     >
-                      {t.diffConcise} ({formatDeltaPercent(conciseMetrics?.charDeltaPct ?? 0)})
+                      {t.diffClean} ({formatDeltaPercent(cleanMetrics?.charDeltaPct ?? 0)})
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDiffTarget('strict')}
+                      onClick={() => setDiffTarget('light')}
                       className={`rounded-md px-2.5 py-1 font-medium transition ${
-                        diffTarget === 'strict'
+                        diffTarget === 'light'
                           ? 'bg-surface-1 text-ink-primary shadow-sm'
                           : 'text-ink-muted hover:text-ink-primary'
                       }`}
                     >
-                      {t.diffStrict} ({formatDeltaPercent(strictMetrics?.charDeltaPct ?? 0)})
+                      {t.diffLight} ({formatDeltaPercent(lightMetrics?.charDeltaPct ?? 0)})
                     </button>
                   </div>
 
@@ -712,7 +654,7 @@ export function InspectorPanel({
                 </div>
 
                 {diffLayout === 'unified' ? (
-                  <div className="flex-1 rounded-xl border border-line-subtle bg-surface-2/50 p-4 font-mono text-[13px] leading-[1.9] text-ink-primary whitespace-pre-wrap break-words">
+                  <div className="flex-1 rounded-xl border border-line-subtle bg-surface-2/50 p-5 font-sans text-[14.5px] leading-[1.95] text-ink-primary whitespace-pre-wrap break-words">
                     {diffChanges.map((part, idx) =>
                       part.added ? (
                         <span key={idx} className="diff-add">
@@ -734,7 +676,7 @@ export function InspectorPanel({
                         <span>{t.originalPromptCap}</span>
                         <span>{activeMetrics.originalChars}</span>
                       </div>
-                      <div className="font-mono text-[12.5px] leading-[1.85] text-ink-primary whitespace-pre-wrap break-words">
+                      <div className="font-sans text-[13.5px] leading-[1.9] text-ink-primary whitespace-pre-wrap break-words">
                         {diffChanges
                           .filter((p) => !p.added)
                           .map((part, idx) =>
@@ -751,12 +693,10 @@ export function InspectorPanel({
 
                     <div className="rounded-xl border border-line-subtle bg-surface-2/50 p-4">
                       <div className="mb-2 flex items-center justify-between font-mono text-[10px] font-semibold tracking-wider text-ink-muted">
-                        <span>
-                          {diffTarget === 'concise' ? t.conciseCap : t.strictCap}
-                        </span>
-                        <span>{activeMetrics.optimizedChars}</span>
+                        <span>{diffTarget === 'clean' ? t.cleanCap : t.lightCap}</span>
+                        <span>{activeMetrics.cleanedChars}</span>
                       </div>
-                      <div className="font-mono text-[12.5px] leading-[1.85] text-ink-primary whitespace-pre-wrap break-words">
+                      <div className="font-sans text-[13.5px] leading-[1.9] text-ink-primary whitespace-pre-wrap break-words">
                         {diffChanges
                           .filter((p) => !p.removed)
                           .map((part, idx) =>
@@ -787,11 +727,11 @@ export function InspectorPanel({
             ) : (
               <div className="flex flex-1 flex-col gap-3">
                 <p className="text-xs text-ink-muted">
-                  {activeTab === 'concise' ? t.conciseHint : t.strictHint}
+                  {activeTab === 'clean' ? t.cleanHint : t.lightHint}
                 </p>
-                <pre className="flex-1 overflow-x-auto rounded-xl border border-line-subtle bg-surface-2/50 p-4 font-mono text-[13.5px] leading-[1.85] text-ink-primary whitespace-pre-wrap break-words">
-                  {currentRewriteText}
-                </pre>
+                <div className="flex-1 rounded-xl border border-line-subtle bg-surface-2/45 p-5 font-sans text-[15px] leading-[1.95] text-ink-primary whitespace-pre-wrap break-words">
+                  {currentText}
+                </div>
               </div>
             )}
           </div>

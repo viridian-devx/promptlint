@@ -1,12 +1,22 @@
-import type { ApiConfig, ApiProfile, EngineMode, HistoryItem, Locale, ThemeMode } from './types';
+import {
+  DEFAULT_CLEAN_OPTIONS,
+  type ApiConfig,
+  type ApiProfile,
+  type CleanOptions,
+  type EngineMode,
+  type HistoryItem,
+  type Locale,
+  type ThemeMode,
+} from './types';
 
 const KEYS = {
-  apiConfig: 'promptlint.api_config.v1',
-  apiProfiles: 'promptlint.api_profiles.v1',
-  history: 'promptlint.history.v1',
-  theme: 'promptlint.theme.v1',
-  engineMode: 'promptlint.engine_mode.v1',
-  locale: 'promptlint.locale.v1',
+  apiConfig: 'slopclean.api_config.v1',
+  apiProfiles: 'slopclean.api_profiles.v1',
+  history: 'slopclean.history.v1',
+  theme: 'slopclean.theme.v1',
+  engineMode: 'slopclean.engine_mode.v1',
+  locale: 'slopclean.locale.v1',
+  options: 'slopclean.options.v1',
 } as const;
 
 export const MAX_HISTORY_ITEMS = 10;
@@ -31,7 +41,7 @@ function safeWrite<T>(key: string, value: T): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Ignore storage quota or private-mode errors gracefully
+    // ignore storage errors
   }
 }
 
@@ -81,7 +91,7 @@ export function pushHistory(existing: HistoryItem[], item: HistoryItem): History
     (entry) =>
       !(
         entry.input.trim() === item.input.trim() &&
-        entry.scenario === item.scenario &&
+        entry.mode === item.mode &&
         entry.source === item.source &&
         entry.model === item.model
       ),
@@ -93,8 +103,7 @@ export function pushHistory(existing: HistoryItem[], item: HistoryItem): History
 
 export function loadTheme(): ThemeMode {
   try {
-    const raw = window.localStorage.getItem(KEYS.theme);
-    return raw === 'light' ? 'light' : 'dark';
+    return window.localStorage.getItem(KEYS.theme) === 'light' ? 'light' : 'dark';
   } catch {
     return 'dark';
   }
@@ -111,8 +120,7 @@ export function saveTheme(theme: ThemeMode): void {
 export function loadEngineMode(fallback: EngineMode): EngineMode {
   try {
     const raw = window.localStorage.getItem(KEYS.engineMode);
-    if (raw === 'native' || raw === 'byok') return raw;
-    return fallback;
+    return raw === 'native' || raw === 'byok' ? raw : fallback;
   } catch {
     return fallback;
   }
@@ -129,8 +137,7 @@ export function saveEngineMode(mode: EngineMode): void {
 export function loadLocale(): Locale {
   try {
     const raw = window.localStorage.getItem(KEYS.locale);
-    if (raw === 'en' || raw === 'zh') return raw;
-    return 'zh';
+    return raw === 'en' || raw === 'zh' ? raw : 'zh';
   } catch {
     return 'zh';
   }
@@ -142,4 +149,13 @@ export function saveLocale(locale: Locale): void {
   } catch {
     // ignore
   }
+}
+
+export function loadCleanOptions(): CleanOptions {
+  const stored = safeRead<Partial<CleanOptions>>(KEYS.options, {});
+  return { ...DEFAULT_CLEAN_OPTIONS, ...stored };
+}
+
+export function saveCleanOptions(options: CleanOptions): void {
+  safeWrite(KEYS.options, options);
 }

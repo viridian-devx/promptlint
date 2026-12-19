@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Trash2, X } from 'lucide-react';
-import { SCENARIO_LABELS, SOURCE_LABELS, UI_COPY } from '../core/i18n';
+import { MODE_LABELS, SOURCE_LABELS, UI_COPY } from '../core/i18n';
 import type { HistoryItem, Locale } from '../core/types';
 
 interface HistoryDrawerProps {
@@ -58,9 +58,7 @@ export function HistoryDrawer({
       <aside className="flex h-full w-full max-w-sm flex-col border-l border-line-strong bg-surface-1 shadow-2xl animate-panel-in">
         <div className="flex items-center justify-between border-b border-line-subtle px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-ink-primary">
-              {t.historyHeading}
-            </h2>
+            <h2 className="text-sm font-semibold text-ink-primary">{t.historyHeading}</h2>
             <span className="font-mono text-[11px] text-ink-muted tabular-nums">
               {items.length}/10
             </span>
@@ -101,7 +99,6 @@ export function HistoryDrawer({
                     : item.result.score >= 50
                       ? 'text-accent-amber'
                       : 'text-accent-crimson';
-
                 return (
                   <div
                     key={item.id}
@@ -120,7 +117,7 @@ export function HistoryDrawer({
                           {item.result.score}
                         </span>
                         <span className="text-ink-secondary">
-                          {SCENARIO_LABELS[locale][item.scenario].shortLabel}
+                          {MODE_LABELS[locale][item.mode].shortLabel}
                         </span>
                         <span className="text-ink-muted">
                           {SOURCE_LABELS[locale][item.source]}
@@ -129,7 +126,7 @@ export function HistoryDrawer({
                           {formatTime(item.timestamp, locale)}
                         </span>
                       </div>
-                      <p className="mt-1.5 line-clamp-2 font-mono text-xs text-ink-primary">
+                      <p className="mt-1.5 line-clamp-2 text-xs text-ink-primary">
                         {item.input}
                       </p>
                       <p className="mt-1 line-clamp-1 text-[11px] text-ink-muted">

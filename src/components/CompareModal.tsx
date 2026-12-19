@@ -7,36 +7,39 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { runLocalClean } from '../core/cleaner';
 import { computeDiffMetrics, formatDeltaPercent } from '../core/diff';
 import { UI_COPY } from '../core/i18n';
-import { diagnoseWithLLM, requiresApiKey } from '../core/llm';
-import { runLocalDiagnosis } from '../core/localAnalyzer';
+import { cleanWithLLM, requiresApiKey } from '../core/llm';
 import type {
   ApiConfig,
   ApiProfile,
+  CleanOptions,
+  CleanResult,
   CompareEntry,
-  DiagnosisResult,
+  ContentMode,
   Locale,
-  Scenario,
 } from '../core/types';
 
 interface CompareModalProps {
   locale: Locale;
   open: boolean;
-  prompt: string;
-  scenario: Scenario;
+  text: string;
+  mode: ContentMode;
+  cleanOptions: CleanOptions;
   currentConfig: ApiConfig;
   profiles: ApiProfile[];
   onClose: () => void;
   onOpenSettings: () => void;
-  onAdoptResult: (result: DiagnosisResult, model: string, source: 'llm' | 'local') => void;
+  onAdoptResult: (result: CleanResult, model: string, source: 'llm' | 'local') => void;
 }
 
 export function CompareModal({
   locale,
   open,
-  prompt,
-  scenario,
+  text,
+  mode,
+  cleanOptions,
   currentConfig,
   profiles,
   onClose,
@@ -51,9 +54,7 @@ export function CompareModal({
   const [entries, setEntries] = useState<CompareEntry[]>([]);
 
   useEffect(() => {
-    if (open) {
-      setSelectedIds(profiles.slice(0, 3).map((p) => p.id));
-    }
+    if (open) setSelectedIds(profiles.slice(0, 3).map((p) => p.id));
   }, [open, profiles]);
 
   useEffect(() => {
@@ -82,7 +83,7 @@ export function CompareModal({
     (!requiresApiKey(currentConfig) || Boolean(currentConfig.apiKey.trim()));
 
   const handleRunCompare = async () => {
-    if (!prompt.trim()) return;
+    if (!text.trim()) return;
 
     const tasks: Array<{
       id: string;
@@ -93,21 +94,12 @@ export function CompareModal({
     }> = [];
 
     if (includeLocal) {
-      tasks.push({
-        id: 'local-baseline',
-        label: t.localBaseline,
-        model: 'native-v2',
-        kind: 'local',
-      });
+      tasks.push({ id: 'local-baseline', label: t.localBaseline, model: 'native-slop', kind: 'local' });
     }
-
     for (const id of selectedIds) {
       const p = profiles.find((item) => item.id === id);
-      if (p) {
-        tasks.push({ id: p.id, label: p.label, model: p.model, kind: 'llm', config: p });
-      }
+      if (p) tasks.push({ id: p.id, label: p.label, model: p.model, kind: 'llm', config: p });
     }
-
     for (const modelId of parsedExtraModels) {
       if (!canUseCurrentConfig) continue;
       tasks.push({
@@ -118,24 +110,16 @@ export function CompareModal({
         config: { ...currentConfig, model: modelId },
       });
     }
-
     if (tasks.length === 0) return;
 
     setRunning(true);
-    setEntries(
-      tasks.map((tk) => ({
-        profileId: tk.id,
-        label: tk.label,
-        model: tk.model,
-        status: 'loading',
-      })),
-    );
+    setEntries(tasks.map((tk) => ({ profileId: tk.id, label: tk.label, model: tk.model, status: 'loading' })));
 
     await Promise.all(
       tasks.map(async (task) => {
         if (task.kind === 'local') {
           const started = performance.now();
-          const res = runLocalDiagnosis(prompt, scenario, locale);
+          const res = runLocalClean(text, mode, locale, cleanOptions);
           const latencyMs = Math.round(performance.now() - started);
           setEntries((prev) =>
             prev.map((e) =>
@@ -146,14 +130,8 @@ export function CompareModal({
           );
           return;
         }
-
         try {
-          const resp = await diagnoseWithLLM({
-            prompt,
-            scenario,
-            config: task.config!,
-            locale,
-          });
+          const resp = await cleanWithLLM({ text, mode, config: task.config!, locale });
           setEntries((prev) =>
             prev.map((e) =>
               e.profileId === task.id
@@ -165,11 +143,7 @@ export function CompareModal({
           setEntries((prev) =>
             prev.map((e) =>
               e.profileId === task.id
-                ? {
-                    ...e,
-                    status: 'error',
-                    error: err instanceof Error ? err.message : String(err),
-                  }
+                ? { ...e, status: 'error', error: err instanceof Error ? err.message : String(err) }
                 : e,
             ),
           );
@@ -193,10 +167,7 @@ export function CompareModal({
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl border border-line-strong bg-surface-1 shadow-2xl animate-panel-in">
         <div className="flex items-start justify-between border-b border-line-subtle px-5 py-4">
           <div>
-            <h2
-              id="compare-modal-title"
-              className="text-sm font-semibold text-ink-primary"
-            >
+            <h2 id="compare-modal-title" className="text-sm font-semibold text-ink-primary">
               {t.compareHeading}
             </h2>
             <p className="mt-0.5 text-xs text-ink-muted">{t.compareSub}</p>
@@ -218,7 +189,7 @@ export function CompareModal({
                 type="checkbox"
                 checked={includeLocal}
                 onChange={(e) => setIncludeLocal(e.target.checked)}
-                className="accent-zinc-500"
+                className="accent-indigo-500"
               />
               {t.localBaseline}
             </label>
@@ -230,7 +201,7 @@ export function CompareModal({
                   key={p.id}
                   className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition ${
                     checked
-                      ? 'border-ink-primary/35 bg-surface-1 font-medium text-ink-primary'
+                      ? 'border-brand/40 bg-surface-1 font-medium text-ink-primary'
                       : 'border-line-subtle text-ink-secondary'
                   }`}
                 >
@@ -239,12 +210,10 @@ export function CompareModal({
                     checked={checked}
                     onChange={() =>
                       setSelectedIds((prev) =>
-                        prev.includes(p.id)
-                          ? prev.filter((x) => x !== p.id)
-                          : [...prev, p.id],
+                        prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id],
                       )
                     }
-                    className="accent-zinc-500"
+                    className="accent-indigo-500"
                   />
                   <span>{p.label}</span>
                   <span className="font-mono text-[10px] text-ink-muted">{p.model}</span>
@@ -271,48 +240,40 @@ export function CompareModal({
               value={extraModelsInput}
               onChange={(e) => setExtraModelsInput(e.target.value)}
               disabled={!canUseCurrentConfig}
-              placeholder={
-                canUseCurrentConfig ? t.extraModelsPlaceholder : t.extraModelsDisabled
-              }
+              placeholder={canUseCurrentConfig ? t.extraModelsPlaceholder : t.extraModelsDisabled}
               className="flex-1 rounded-md border border-line-subtle bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-line-strong focus:outline-none disabled:opacity-60"
             />
             <button
               type="button"
               disabled={
                 running ||
-                !prompt.trim() ||
+                !text.trim() ||
                 (!includeLocal && selectedIds.length === 0 && parsedExtraModels.length === 0)
               }
               onClick={() => void handleRunCompare()}
               className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand px-4 text-xs font-medium text-white shadow-brand transition hover:bg-brand-hover disabled:opacity-40"
             >
-              {running ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Play className="h-3.5 w-3.5" />
-              )}
+              {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
               {t.startCompare}
             </button>
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
-          {!prompt.trim() ? (
-            <p className="py-12 text-center text-xs text-ink-muted">
-              {t.compareEmptyInput}
-            </p>
+          {!text.trim() ? (
+            <p className="py-12 text-center text-xs text-ink-muted">{t.compareEmptyInput}</p>
           ) : entries.length === 0 ? (
             <p className="py-12 text-center text-xs text-ink-muted">{t.compareIdle}</p>
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {entries.map((entry) => {
                 const metrics = entry.result
-                  ? computeDiffMetrics(prompt, entry.result.optimized_concise)
+                  ? computeDiffMetrics(text, entry.result.optimized_clean, locale)
                   : null;
                 return (
                   <div
                     key={entry.profileId}
-                    className="flex flex-col rounded-lg border border-line-subtle bg-surface-2/35 p-4"
+                    className="flex flex-col rounded-xl border border-line-subtle bg-surface-2/35 p-4"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -323,15 +284,9 @@ export function CompareModal({
                           {entry.model}
                         </p>
                       </div>
-                      {entry.status === 'loading' && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-ink-muted" />
-                      )}
-                      {entry.status === 'success' && (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-accent-sage" />
-                      )}
-                      {entry.status === 'error' && (
-                        <XCircle className="h-3.5 w-3.5 text-accent-crimson" />
-                      )}
+                      {entry.status === 'loading' && <Loader2 className="h-3.5 w-3.5 animate-spin text-ink-muted" />}
+                      {entry.status === 'success' && <CheckCircle2 className="h-3.5 w-3.5 text-accent-sage" />}
+                      {entry.status === 'error' && <XCircle className="h-3.5 w-3.5 text-accent-crimson" />}
                     </div>
 
                     {entry.status === 'error' && (
@@ -349,20 +304,16 @@ export function CompareModal({
                           <span className="text-accent-sage tabular-nums">
                             {t.compressed} {formatDeltaPercent(metrics.charDeltaPct)}
                           </span>
-                          <span className="text-ink-muted">
-                            {t.issuesCount(entry.result.issues.length)}
-                          </span>
+                          <span className="text-ink-muted">{t.issuesCount(entry.result.issues.length)}</span>
                           {entry.usage?.latencyMs !== undefined && (
                             <span className="ml-auto text-ink-muted tabular-nums">
                               {entry.usage.latencyMs}ms
                             </span>
                           )}
                         </div>
-                        <p className="text-xs leading-relaxed text-ink-secondary">
-                          {entry.result.summary}
-                        </p>
-                        <div className="flex-1 rounded border border-line-subtle bg-surface-1 p-2.5 font-mono text-[11.5px] leading-relaxed text-ink-primary whitespace-pre-wrap break-words">
-                          {entry.result.optimized_concise}
+                        <p className="text-xs leading-relaxed text-ink-secondary">{entry.result.summary}</p>
+                        <div className="flex-1 rounded-lg border border-line-subtle bg-surface-1 p-3 text-xs leading-relaxed text-ink-primary whitespace-pre-wrap break-words">
+                          {entry.result.optimized_clean}
                         </div>
                         <button
                           type="button"
@@ -374,7 +325,7 @@ export function CompareModal({
                             );
                             onClose();
                           }}
-                          className="inline-flex h-7 w-full items-center justify-center rounded border border-line-strong bg-surface-1 text-[11px] font-medium text-ink-primary transition hover:bg-surface-2"
+                          className="inline-flex h-7 w-full items-center justify-center rounded-lg border border-line-strong bg-surface-1 text-[11px] font-medium text-ink-primary transition hover:bg-surface-2"
                         >
                           {t.adoptResult}
                         </button>

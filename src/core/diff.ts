@@ -1,60 +1,83 @@
 import { diffChars, diffWordsWithSpace, type Change } from 'diff';
-import type { DiffGranularity } from './types';
-import { countChars, estimateTokens, extractPlaceholders } from './tokens';
+import { computeReadability } from './readability';
+import { countChars, estimateTokens } from './tokens';
+import type { DiffGranularity, Locale } from './types';
 
 export interface DiffMetrics {
   originalChars: number;
-  optimizedChars: number;
+  cleanedChars: number;
   charDelta: number;
-  charDeltaPct: number; // negative means shorter (e.g. -42)
+  charDeltaPct: number;
   originalTokens: number;
-  optimizedTokens: number;
-  tokenDelta: number;
+  cleanedTokens: number;
   tokenDeltaPct: number;
-  missingPlaceholders: string[];
+  originalReadLabel: string;
+  cleanedReadLabel: string;
+  droppedNumbers: string[];
+}
+
+function extractKeyNumbers(text: string): string[] {
+  const matches = text.match(/(?:[$¥€£]?\d+(?:[.,]\d+)?%?(?:\s?(?:亿|万|千|元|块|ms|s|x|X))?)/g) ?? [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of matches) {
+    const clean = m.trim();
+    if (clean.length < 2 && !/^\d%$/.test(clean)) continue;
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
 }
 
 export function computeDiff(
   original: string,
-  optimized: string,
+  cleaned: string,
   granularity: DiffGranularity = 'word',
 ): Change[] {
-  if (granularity === 'char') {
-    return diffChars(original, optimized);
-  }
-  return diffWordsWithSpace(original, optimized);
+  return granularity === 'char'
+    ? diffChars(original, cleaned)
+    : diffWordsWithSpace(original, cleaned);
 }
 
-export function computeDiffMetrics(original: string, optimized: string): DiffMetrics {
+export function computeDiffMetrics(
+  original: string,
+  cleaned: string,
+  locale: Locale = 'zh',
+): DiffMetrics {
   const originalChars = countChars(original);
-  const optimizedChars = countChars(optimized);
-  const charDelta = optimizedChars - originalChars;
+  const cleanedChars = countChars(cleaned);
+  const charDelta = cleanedChars - originalChars;
   const charDeltaPct =
     originalChars === 0 ? 0 : Math.round((charDelta / originalChars) * 100);
 
   const originalTokens = estimateTokens(original);
-  const optimizedTokens = estimateTokens(optimized);
-  const tokenDelta = optimizedTokens - originalTokens;
+  const cleanedTokens = estimateTokens(cleaned);
   const tokenDeltaPct =
-    originalTokens === 0 ? 0 : Math.round((tokenDelta / originalTokens) * 100);
+    originalTokens === 0
+      ? 0
+      : Math.round(((cleanedTokens - originalTokens) / originalTokens) * 100);
 
-  const originalPlaceholders = extractPlaceholders(original);
-  const missingPlaceholders = originalPlaceholders.filter((ph) => !optimized.includes(ph));
+  const origRead = computeReadability(original, locale);
+  const cleanRead = computeReadability(cleaned, locale);
+
+  const droppedNumbers = extractKeyNumbers(original).filter((n) => !cleaned.includes(n));
 
   return {
     originalChars,
-    optimizedChars,
+    cleanedChars,
     charDelta,
     charDeltaPct,
     originalTokens,
-    optimizedTokens,
-    tokenDelta,
+    cleanedTokens,
     tokenDeltaPct,
-    missingPlaceholders,
+    originalReadLabel: origRead.readLabel,
+    cleanedReadLabel: cleanRead.readLabel,
+    droppedNumbers,
   };
 }
 
 export function formatDeltaPercent(pct: number): string {
-  if (pct > 0) return `+${pct}%`;
-  return `${pct}%`;
+  return pct > 0 ? `+${pct}%` : `${pct}%`;
 }

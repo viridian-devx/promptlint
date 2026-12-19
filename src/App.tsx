@@ -6,22 +6,20 @@ import { InputPanel } from './components/InputPanel';
 import { InspectorPanel } from './components/InspectorPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { Toast, type ToastMessage, type ToastTone } from './components/Toast';
-import { EXAMPLE_PROMPTS } from './core/examples';
 import {
-  applyHintFix,
-  applyIssueFix,
-  buildMetaPromptBundle,
+  applySingleSlopFix,
+  buildMetaEditBundle,
   canFixIssue,
-  fixAllHints,
-  toggleConstraintChip,
-  type ConstraintChip,
-} from './core/fixer';
+  cleanAllSlop,
+  runLocalClean,
+} from './core/cleaner';
+import { EXAMPLE_SAMPLES } from './core/examples';
 import { UI_COPY } from './core/i18n';
-import { diagnoseWithLLM, requiresApiKey } from './core/llm';
-import { runLocalDiagnosis } from './core/localAnalyzer';
+import { cleanWithLLM, requiresApiKey } from './core/llm';
 import {
   loadApiConfig,
   loadApiProfiles,
+  loadCleanOptions,
   loadEngineMode,
   loadHistory,
   loadLocale,
@@ -29,6 +27,7 @@ import {
   pushHistory,
   saveApiConfig,
   saveApiProfiles,
+  saveCleanOptions,
   saveEngineMode,
   saveHistory,
   saveLocale,
@@ -39,19 +38,20 @@ import type {
   AnalysisUsage,
   ApiConfig,
   ApiProfile,
-  DiagnosisResult,
+  CleanOptions,
+  CleanResult,
+  ContentMode,
   EngineMode,
-  ExamplePrompt,
+  ExampleSample,
   HistoryItem,
   Locale,
-  LocalHint,
   OutputTab,
-  PromptIssue,
-  Scenario,
+  SlopHint,
+  TextIssue,
   ThemeMode,
 } from './core/types';
 
-const INITIAL_EXAMPLE = EXAMPLE_PROMPTS[0];
+const INITIAL_SAMPLE = EXAMPLE_SAMPLES[0];
 
 export default function App() {
   const [locale, setLocale] = useState<Locale>(() => loadLocale());
@@ -59,6 +59,7 @@ export default function App() {
   const [apiConfig, setApiConfig] = useState<ApiConfig>(() => loadApiConfig());
   const [profiles, setProfiles] = useState<ApiProfile[]>(() => loadApiProfiles());
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory());
+  const [cleanOptions, setCleanOptions] = useState<CleanOptions>(() => loadCleanOptions());
 
   const initialApiReady =
     Boolean(apiConfig.baseUrl.trim()) &&
@@ -69,21 +70,19 @@ export default function App() {
     loadEngineMode(initialApiReady ? 'byok' : 'native'),
   );
 
-  const [input, setInput] = useState<string>(() => INITIAL_EXAMPLE.input[loadLocale()]);
-  const [scenario, setScenario] = useState<Scenario>(INITIAL_EXAMPLE.scenario);
-  const [activeExampleId, setActiveExampleId] = useState<string | null>(
-    INITIAL_EXAMPLE.id,
-  );
-  const [result, setResult] = useState<DiagnosisResult | null>(
-    () => INITIAL_EXAMPLE.result[loadLocale()],
+  const [input, setInput] = useState<string>(() => INITIAL_SAMPLE.input[loadLocale()]);
+  const [mode, setMode] = useState<ContentMode>(INITIAL_SAMPLE.mode);
+  const [activeExampleId, setActiveExampleId] = useState<string | null>(INITIAL_SAMPLE.id);
+  const [result, setResult] = useState<CleanResult | null>(
+    () => INITIAL_SAMPLE.result[loadLocale()],
   );
   const [analyzedInput, setAnalyzedInput] = useState<string>(
-    () => INITIAL_EXAMPLE.input[loadLocale()],
+    () => INITIAL_SAMPLE.input[loadLocale()],
   );
   const [resultSource, setResultSource] = useState<AnalysisSource | null>('example');
   const [resultModel, setResultModel] = useState<string | undefined>(undefined);
   const [resultUsage, setResultUsage] = useState<AnalysisUsage | undefined>(undefined);
-  const [inspectorTab, setInspectorTab] = useState<OutputTab>('issues');
+  const [inspectorTab, setInspectorTab] = useState<OutputTab>('clean');
 
   const [isLoading, setIsLoading] = useState(false);
   const [highlightedQuote, setHighlightedQuote] = useState<string | null>(null);
@@ -94,7 +93,6 @@ export default function App() {
 
   const abortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-
   const t = UI_COPY[locale];
 
   const hasApiReady =
@@ -125,6 +123,10 @@ export default function App() {
   }, [engineMode]);
 
   useEffect(() => {
+    saveCleanOptions(cleanOptions);
+  }, [cleanOptions]);
+
+  useEffect(() => {
     return () => {
       abortRef.current?.abort();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -144,7 +146,7 @@ export default function App() {
     setLocale((prev) => {
       const next: Locale = prev === 'zh' ? 'en' : 'zh';
       if (activeExampleId) {
-        const ex = EXAMPLE_PROMPTS.find((e) => e.id === activeExampleId);
+        const ex = EXAMPLE_SAMPLES.find((e) => e.id === activeExampleId);
         if (ex) {
           setInput(ex.input[next]);
           setAnalyzedInput(ex.input[next]);
@@ -156,19 +158,19 @@ export default function App() {
   }, [activeExampleId]);
 
   const handleSelectExample = useCallback(
-    (example: ExamplePrompt) => {
+    (sample: ExampleSample) => {
       abortRef.current?.abort();
       setIsLoading(false);
-      setInput(example.input[locale]);
-      setAnalyzedInput(example.input[locale]);
-      setScenario(example.scenario);
-      setActiveExampleId(example.id);
-      setResult(example.result[locale]);
+      setInput(sample.input[locale]);
+      setAnalyzedInput(sample.input[locale]);
+      setMode(sample.mode);
+      setActiveExampleId(sample.id);
+      setResult(sample.result[locale]);
       setResultSource('example');
       setResultModel(undefined);
       setResultUsage(undefined);
       setHighlightedQuote(null);
-      setInspectorTab('issues');
+      setInspectorTab('clean');
     },
     [locale],
   );
@@ -204,11 +206,11 @@ export default function App() {
     [],
   );
 
-  const handleDiagnoseLocal = useCallback(() => {
+  const handleCleanLocal = useCallback(() => {
     const trimmed = input.trim();
     if (!trimmed) return;
     const started = performance.now();
-    const localResult = runLocalDiagnosis(trimmed, scenario, locale);
+    const localResult = runLocalClean(trimmed, mode, locale, cleanOptions);
     const latencyMs = Math.round(performance.now() - started);
 
     setActiveExampleId(null);
@@ -218,23 +220,22 @@ export default function App() {
     setResultModel(undefined);
     setResultUsage({ latencyMs });
     setHighlightedQuote(null);
-    setInspectorTab('concise');
+    setInspectorTab('clean');
 
     recordHistory({
       input: trimmed,
-      scenario,
+      mode,
       source: 'local',
       usage: { latencyMs },
       result: localResult,
     });
 
     showToast('success', t.toasts.localDone(localResult.score), t.toasts.localDoneDetail);
-  }, [input, scenario, locale, recordHistory, showToast, t]);
+  }, [input, mode, locale, cleanOptions, recordHistory, showToast, t]);
 
-  const handleDiagnoseLLM = useCallback(async () => {
+  const handleCleanLLM = useCallback(async () => {
     const trimmed = input.trim();
     if (!trimmed) return;
-
     if (requiresApiKey(apiConfig) && !apiConfig.apiKey.trim()) {
       showToast('info', t.toasts.needKey, t.toasts.needKeyDetail);
       setSettingsOpen(true);
@@ -248,9 +249,9 @@ export default function App() {
     setHighlightedQuote(null);
 
     try {
-      const resp = await diagnoseWithLLM({
-        prompt: trimmed,
-        scenario,
+      const resp = await cleanWithLLM({
+        text: trimmed,
+        mode,
         config: apiConfig,
         locale,
         signal: controller.signal,
@@ -262,11 +263,11 @@ export default function App() {
       setResultSource('llm');
       setResultModel(apiConfig.model);
       setResultUsage(resp.usage);
-      setInspectorTab('concise');
+      setInspectorTab('clean');
 
       recordHistory({
         input: trimmed,
-        scenario,
+        mode,
         source: 'llm',
         model: apiConfig.model,
         usage: resp.usage,
@@ -284,7 +285,7 @@ export default function App() {
         setSettingsOpen(true);
         return;
       }
-      if (msg === '诊断已取消。') {
+      if (msg === 'CANCELLED') {
         showToast('info', t.toasts.cancelled);
         return;
       }
@@ -295,38 +296,38 @@ export default function App() {
         abortRef.current = null;
       }
     }
-  }, [apiConfig, input, scenario, locale, recordHistory, showToast, t]);
+  }, [apiConfig, input, mode, locale, recordHistory, showToast, t]);
 
   const handleRunPrimary = useCallback(() => {
-    if (engineMode === 'native') handleDiagnoseLocal();
-    else void handleDiagnoseLLM();
-  }, [engineMode, handleDiagnoseLocal, handleDiagnoseLLM]);
+    if (engineMode === 'native') handleCleanLocal();
+    else void handleCleanLLM();
+  }, [engineMode, handleCleanLocal, handleCleanLLM]);
 
-  const handleApplyAllFixes = useCallback(() => {
+  const handleCleanAll = useCallback(() => {
     const before = input.trim();
     if (!before) return;
-    const { text: fixed, appliedCount } = fixAllHints(before, scenario, locale);
-    if (appliedCount === 0 || fixed === before) {
+    const { text: cleaned, appliedCount } = cleanAllSlop(before, mode, locale, cleanOptions);
+    if (appliedCount === 0 || cleaned === before) {
       showToast('info', t.toasts.noFixable);
       return;
     }
 
-    const afterDiag = runLocalDiagnosis(fixed, scenario, locale);
-    const strictRef = runLocalDiagnosis(before, scenario, locale).optimized_strict;
-    const nextResult: DiagnosisResult = {
-      score: afterDiag.score,
+    const afterRes = runLocalClean(cleaned, mode, locale, cleanOptions);
+    const lightRef = runLocalClean(before, mode, locale, cleanOptions).optimized_light;
+    const nextResult: CleanResult = {
+      score: afterRes.score,
       summary:
         locale === 'en'
-          ? `Applied ${appliedCount} native fix${appliedCount === 1 ? '' : 'es'} — clarity jumped to ${afterDiag.score}/100.`
-          : `已原地修复 ${appliedCount} 项问题，清晰度升至 ${afterDiag.score} 分。`,
-      issues: afterDiag.issues,
-      optimized_concise: fixed,
-      optimized_strict: strictRef,
+          ? `Cleaned ${appliedCount} tell${appliedCount === 1 ? '' : 's'} — voice score is now ${afterRes.score}/100.`
+          : `已清理 ${appliedCount} 处 AI 腔与水词，当前人感分 ${afterRes.score}。`,
+      issues: afterRes.issues,
+      optimized_clean: cleaned,
+      optimized_light: lightRef,
     };
 
     setActiveExampleId(null);
     setAnalyzedInput(before);
-    setInput(fixed);
+    setInput(cleaned);
     setResult(nextResult);
     setResultSource('local');
     setResultModel(undefined);
@@ -336,86 +337,77 @@ export default function App() {
 
     recordHistory({
       input: before,
-      scenario,
+      mode,
       source: 'local',
       usage: { latencyMs: 0 },
       result: nextResult,
     });
 
-    showToast(
-      'success',
-      t.toasts.fixedAll(appliedCount, afterDiag.score),
-      t.toasts.fixedAllDetail,
-    );
-  }, [input, scenario, locale, recordHistory, showToast, t]);
+    showToast('success', t.toasts.fixedAll(appliedCount, afterRes.score), t.toasts.fixedAllDetail);
+  }, [input, mode, locale, cleanOptions, recordHistory, showToast, t]);
 
-  const handleApplySingleHintFix = useCallback(
-    (hint: LocalHint) => {
+  const handleCleanSingleHint = useCallback(
+    (hint: SlopHint) => {
       const before = input.trim();
       if (!before) return;
-      const fixed = applyHintFix(input, scenario, hint, locale);
-      if (fixed === input) return;
+      const cleaned = applySingleSlopFix(input, hint, locale);
+      if (cleaned === input) return;
 
-      const afterDiag = runLocalDiagnosis(fixed, scenario, locale);
+      const afterRes = runLocalClean(cleaned, mode, locale, cleanOptions);
       setActiveExampleId(null);
       setAnalyzedInput(before);
-      setInput(fixed);
-      setResult({ ...afterDiag, optimized_concise: fixed });
+      setInput(cleaned);
+      setResult({ ...afterRes, optimized_clean: cleaned });
       setResultSource('local');
       setResultModel(undefined);
       setHighlightedQuote(null);
-      showToast('success', t.toasts.fixedOne(hint.label), t.toasts.fixedOneScore(afterDiag.score));
+      showToast('success', t.toasts.fixedOne(hint.label), t.toasts.fixedOneScore(afterRes.score));
     },
-    [input, scenario, locale, showToast, t],
+    [input, mode, locale, cleanOptions, showToast, t],
   );
 
   const handleFixIssue = useCallback(
-    (issue: PromptIssue) => {
+    (issue: TextIssue) => {
       const before = input.trim();
       if (!before) return;
-      const fixed = applyIssueFix(input, scenario, issue, locale);
-      if (fixed === input) {
+      const cleaned = applySingleSlopFix(
+        input,
+        { ruleId: issue.ruleId ?? '', quote: issue.quote },
+        locale,
+      );
+      if (cleaned === input) {
         showToast('info', t.toasts.manualFixHint);
         return;
       }
 
-      const afterDiag = runLocalDiagnosis(fixed, scenario, locale);
+      const afterRes = runLocalClean(cleaned, mode, locale, cleanOptions);
       setActiveExampleId(null);
       setAnalyzedInput(before);
-      setInput(fixed);
-      setResult({ ...afterDiag, optimized_concise: fixed });
+      setInput(cleaned);
+      setResult({ ...afterRes, optimized_clean: cleaned });
       setResultSource('local');
       setResultModel(undefined);
       setHighlightedQuote(null);
       showToast(
         'success',
-        t.toasts.fixedOne(issue.quote ?? ISSUE_TYPE_LABEL_FALLBACK(locale, issue.type)),
-        t.toasts.fixedOneScore(afterDiag.score),
+        t.toasts.fixedOne(issue.quote ?? (locale === 'en' ? 'item' : '问题')),
+        t.toasts.fixedOneScore(afterRes.score),
       );
     },
-    [input, scenario, locale, showToast, t],
+    [input, mode, locale, cleanOptions, showToast, t],
   );
 
-  const handleToggleConstraintChip = useCallback(
-    (chip: ConstraintChip) => {
-      const next = toggleConstraintChip(input, chip, locale);
-      setInput(next);
-      setActiveExampleId(null);
-    },
-    [input, locale],
-  );
-
-  const handleCopyMetaPrompt = useCallback(async () => {
+  const handleCopyWebAi = useCallback(async () => {
     const trimmed = input.trim();
     if (!trimmed) return;
-    const bundle = buildMetaPromptBundle(trimmed, scenario, locale);
+    const bundle = buildMetaEditBundle(trimmed, mode, locale);
     try {
       await navigator.clipboard.writeText(bundle);
       showToast('success', t.toasts.metaCopied, t.toasts.metaCopiedDetail);
     } catch {
       showToast('error', t.toasts.copyFailed, t.toasts.copyFailedDetail);
     }
-  }, [input, scenario, locale, showToast, t]);
+  }, [input, mode, locale, showToast, t]);
 
   const handleSaveConfig = useCallback(
     (next: ApiConfig) => {
@@ -455,18 +447,19 @@ export default function App() {
               locale={locale}
               value={input}
               onChange={handleInputChange}
-              scenario={scenario}
-              onScenarioChange={setScenario}
+              mode={mode}
+              onModeChange={setMode}
               engineMode={engineMode}
               onEngineModeChange={setEngineMode}
-              activeExampleId={activeExampleId}
-              onSelectExample={handleSelectExample}
+              cleanOptions={cleanOptions}
+              onToggleOption={(key) =>
+                setCleanOptions((prev) => ({ ...prev, [key]: !prev[key] }))
+              }
               isLoading={isLoading}
               onRunPrimary={handleRunPrimary}
-              onApplyAllFixes={handleApplyAllFixes}
-              onApplySingleHintFix={handleApplySingleHintFix}
-              onToggleConstraintChip={handleToggleConstraintChip}
-              onCopyMetaPrompt={() => void handleCopyMetaPrompt()}
+              onCleanAll={handleCleanAll}
+              onCleanSingleHint={handleCleanSingleHint}
+              onCopyWebAi={() => void handleCopyWebAi()}
               onCancel={() => abortRef.current?.abort()}
               onClear={handleClear}
               onOpenSettings={() => setSettingsOpen(true)}
@@ -480,7 +473,7 @@ export default function App() {
             <InspectorPanel
               locale={locale}
               originalInput={analyzedInput}
-              scenario={scenario}
+              mode={mode}
               source={resultSource}
               model={resultModel}
               usage={resultUsage}
@@ -490,14 +483,14 @@ export default function App() {
               onTabChange={setInspectorTab}
               onQuoteHover={setHighlightedQuote}
               onFixIssue={handleFixIssue}
-              onFixAll={handleApplyAllFixes}
+              onCleanAll={handleCleanAll}
               fixableCount={fixableCount}
               onApplyToInput={(text) => {
                 setInput(text);
                 setActiveExampleId(null);
                 showToast('info', t.toasts.appliedBack, t.toasts.appliedBackDetail);
               }}
-              onCopyMetaPrompt={() => void handleCopyMetaPrompt()}
+              onCopyWebAi={() => void handleCopyWebAi()}
               onNotify={(title, detail) => showToast('success', title, detail)}
             />
           </div>
@@ -529,14 +522,14 @@ export default function App() {
         onSelect={(item) => {
           setInput(item.input);
           setAnalyzedInput(item.input);
-          setScenario(item.scenario);
+          setMode(item.mode);
           setActiveExampleId(null);
           setResult(item.result);
           setResultSource(item.source);
           setResultModel(item.model);
           setResultUsage(item.usage);
           setHighlightedQuote(null);
-          setInspectorTab('issues');
+          setInspectorTab('clean');
         }}
         onDelete={(id) => {
           setHistory((prev) => {
@@ -555,8 +548,9 @@ export default function App() {
       <CompareModal
         locale={locale}
         open={compareOpen}
-        prompt={input}
-        scenario={scenario}
+        text={input}
+        mode={mode}
+        cleanOptions={cleanOptions}
         currentConfig={apiConfig}
         profiles={profiles}
         onClose={() => setCompareOpen(false)}
@@ -569,10 +563,10 @@ export default function App() {
           setResultSource(source);
           setResultModel(source === 'llm' ? model : undefined);
           setResultUsage(undefined);
-          setInspectorTab('concise');
+          setInspectorTab('clean');
           recordHistory({
             input: trimmed,
-            scenario,
+            mode,
             source,
             model: source === 'llm' ? model : undefined,
             result: adopted,
@@ -584,10 +578,4 @@ export default function App() {
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
-}
-
-function ISSUE_TYPE_LABEL_FALLBACK(locale: Locale, type: PromptIssue['type']): string {
-  if (type === 'missing_format') return locale === 'en' ? 'format' : '格式';
-  if (type === 'missing_constraint') return locale === 'en' ? 'guardrails' : '约束';
-  return locale === 'en' ? 'issue' : '问题';
 }

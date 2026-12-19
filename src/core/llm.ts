@@ -1,13 +1,13 @@
-import { detectPromptLocale } from './i18n';
+import { detectTextLocale } from './i18n';
 import { buildSystemPrompt, buildUserPrompt } from './prompts';
 import type {
   AnalysisUsage,
   ApiConfig,
-  DiagnosisResult,
+  CleanResult,
+  ContentMode,
   IssueType,
   Locale,
-  PromptIssue,
-  Scenario,
+  TextIssue,
 } from './types';
 
 export interface EndpointPreset {
@@ -16,77 +16,29 @@ export interface EndpointPreset {
   baseUrl: string;
   defaultModel: string;
   needsKey: boolean;
-  note: string;
 }
 
 export const ENDPOINT_PRESETS: EndpointPreset[] = [
-  {
-    id: 'deepseek',
-    name: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
-    needsKey: true,
-    note: '性价比极高，JSON 稳定性好',
-  },
-  {
-    id: 'openai',
-    name: 'OpenAI',
-    baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o-mini',
-    needsKey: true,
-    note: '响应快，结构化输出精准',
-  },
-  {
-    id: 'gemini',
-    name: 'Gemini (兼容)',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    defaultModel: 'gemini-2.5-flash',
-    needsKey: true,
-    note: 'Google AI Studio OpenAI 兼容端点',
-  },
-  {
-    id: 'openrouter',
-    name: 'OpenRouter',
-    baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'openai/gpt-4o-mini',
-    needsKey: true,
-    note: '单 Key 切换多家模型做对比',
-  },
-  {
-    id: 'siliconflow',
-    name: '硅基流动',
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    defaultModel: 'Qwen/Qwen2.5-72B-Instruct',
-    needsKey: true,
-    note: '国内直连低延迟，模型选择丰富',
-  },
-  {
-    id: 'ollama',
-    name: 'Ollama (本地)',
-    baseUrl: 'http://localhost:11434/v1',
-    defaultModel: 'qwen2.5:7b',
-    needsKey: false,
-    note: '本地运行，无需 API Key',
-  },
+  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', defaultModel: 'deepseek-chat', needsKey: true },
+  { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini', needsKey: true },
+  { id: 'gemini', name: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', defaultModel: 'gemini-2.5-flash', needsKey: true },
+  { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'openai/gpt-4o-mini', needsKey: true },
+  { id: 'siliconflow', name: 'SiliconFlow', baseUrl: 'https://api.siliconflow.cn/v1', defaultModel: 'Qwen/Qwen2.5-72B-Instruct', needsKey: true },
+  { id: 'ollama', name: 'Ollama', baseUrl: 'http://localhost:11434/v1', defaultModel: 'qwen2.5:7b', needsKey: false },
 ];
 
 const VALID_ISSUE_TYPES = new Set<IssueType>([
-  'vague_term',
-  'redundant_fluff',
-  'missing_constraint',
-  'missing_format',
-  'conflict',
+  'ai_framing',
+  'buzzword',
+  'throat_clearing',
+  'hedging',
+  'mechanical_structure',
 ]);
 
 export function isLocalEndpoint(baseUrl: string): boolean {
   try {
     const parsed = new URL(baseUrl.trim());
-    return (
-      parsed.hostname === 'localhost' ||
-      parsed.hostname === '127.0.0.1' ||
-      parsed.hostname === '0.0.0.0' ||
-      parsed.hostname === '[::1]'
-    );
+    return ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(parsed.hostname);
   } catch {
     return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[\:\:1\])(:\d+)?(\/|$)/i.test(
       baseUrl.trim(),
@@ -96,25 +48,14 @@ export function isLocalEndpoint(baseUrl: string): boolean {
 
 export function normalizeCompletionsUrl(baseUrl: string): string {
   const cleaned = baseUrl.trim().replace(/\/+$/, '');
-  if (!cleaned) {
-    throw new Error('Base URL 不能为空，请在 API 设置中填写有效端点。');
-  }
-  if (/\/chat\/completions$/i.test(cleaned)) {
-    return cleaned;
-  }
-  return `${cleaned}/chat/completions`;
+  if (!cleaned) throw new Error('Base URL is required.');
+  return /\/chat\/completions$/i.test(cleaned) ? cleaned : `${cleaned}/chat/completions`;
 }
 
 export function requiresApiKey(config: ApiConfig): boolean {
   return !isLocalEndpoint(config.baseUrl);
 }
 
-/**
- * Fault-tolerant JSON extractor for LLM outputs:
- * 1. Strips UTF-8 BOM & markdown code fences (```json ... ```)
- * 2. Extracts the first balanced top-level `{ ... }` block outside string literals
- * 3. Removes trailing commas before `}` or `]` outside string literals
- */
 export function extractJsonObject(raw: string): string {
   let text = raw
     .replace(/^\uFEFF/, '')
@@ -122,7 +63,6 @@ export function extractJsonObject(raw: string): string {
     .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
     .trim();
 
-  // Strip fenced code block (closed or unclosed trailing fence)
   const closedFence = text.match(/```(?:json|JSON)?\s*([\s\S]*?)```/);
   if (closedFence && closedFence[1].trim().startsWith('{')) {
     text = closedFence[1].trim();
@@ -130,10 +70,9 @@ export function extractJsonObject(raw: string): string {
     text = text.replace(/^```(?:json|JSON)?\s*/, '').trim();
   }
 
-  // Locate first balanced top-level object
   const start = text.indexOf('{');
   if (start === -1) {
-    throw new Error(`模型返回内容中未找到 JSON 对象。片段：${previewSnippet(raw)}`);
+    throw new Error(`No JSON object found in response: ${previewSnippet(raw)}`);
   }
 
   let depth = 0;
@@ -144,21 +83,14 @@ export function extractJsonObject(raw: string): string {
   for (let i = start; i < text.length; i++) {
     const ch = text[i];
     if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === '"') {
-        inString = false;
-      }
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
       continue;
     }
-
-    if (ch === '"') {
-      inString = true;
-    } else if (ch === '{') {
-      depth++;
-    } else if (ch === '}') {
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
       depth--;
       if (depth === 0) {
         end = i;
@@ -168,11 +100,9 @@ export function extractJsonObject(raw: string): string {
   }
 
   if (end === -1) {
-    throw new Error(`JSON 大括号未闭合，可能是模型输出被截断。片段：${previewSnippet(raw)}`);
+    throw new Error(`Incomplete JSON object in response: ${previewSnippet(raw)}`);
   }
-
-  const candidate = text.slice(start, end + 1);
-  return stripTrailingCommasOutsideStrings(candidate);
+  return stripTrailingCommasOutsideStrings(text.slice(start, end + 1));
 }
 
 function stripTrailingCommasOutsideStrings(jsonText: string): string {
@@ -184,125 +114,108 @@ function stripTrailingCommasOutsideStrings(jsonText: string): string {
     const ch = jsonText[i];
     if (inString) {
       result += ch;
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === '"') {
-        inString = false;
-      }
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
       continue;
     }
-
     if (ch === '"') {
       inString = true;
       result += ch;
       continue;
     }
-
     if (ch === ',') {
       let j = i + 1;
       while (j < jsonText.length && /\s/.test(jsonText[j])) j++;
-      if (jsonText[j] === '}' || jsonText[j] === ']') {
-        continue; // skip trailing comma
-      }
+      if (jsonText[j] === '}' || jsonText[j] === ']') continue;
     }
-
     result += ch;
   }
-
   return result;
 }
 
 function previewSnippet(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > 180 ? `${flat.slice(0, 180)}…` : flat || '(空内容)';
+  return flat.length > 180 ? `${flat.slice(0, 180)}…` : flat || '(empty)';
 }
 
-function normalizeIssueType(value: unknown): IssueType {
-  if (typeof value === 'string' && VALID_ISSUE_TYPES.has(value as IssueType)) {
-    return value as IssueType;
-  }
-  return 'vague_term';
-}
-
-export function parseDiagnosisJson(raw: string): DiagnosisResult {
+export function parseCleanJson(raw: string): CleanResult {
   const jsonStr = extractJsonObject(raw);
   let parsed: unknown;
   try {
     parsed = JSON.parse(jsonStr);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`JSON 解析失败（${msg}）。原始片段：${previewSnippet(raw)}`);
+    throw new Error(`JSON parse error (${err instanceof Error ? err.message : String(err)}): ${previewSnippet(raw)}`);
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`JSON 顶层必须是对象。原始片段：${previewSnippet(raw)}`);
+    throw new Error(`Expected JSON object: ${previewSnippet(raw)}`);
   }
 
   const record = parsed as Record<string, unknown>;
   let rawScore = Number(record.score);
   if (!Number.isFinite(rawScore) && typeof record.score === 'string') {
-    const scoreMatch = record.score.match(/(-?\d+(?:\.\d+)?)/);
-    if (scoreMatch) rawScore = Number(scoreMatch[1]);
+    const m = record.score.match(/(-?\d+(?:\.\d+)?)/);
+    if (m) rawScore = Number(m[1]);
   }
   if (!Number.isFinite(rawScore)) {
-    throw new Error(`返回 JSON 缺少有效 numeric score 字段。原始片段：${previewSnippet(raw)}`);
+    throw new Error(`Missing numeric score field: ${previewSnippet(raw)}`);
   }
   const score = Math.max(0, Math.min(100, Math.round(rawScore)));
 
   const summary =
     typeof record.summary === 'string' && record.summary.trim()
       ? record.summary.trim()
-      : '已完成提示词结构与清晰度诊断。';
+      : 'Completed human readability review.';
 
   const rawIssues = Array.isArray(record.issues) ? record.issues : [];
-  const issues: PromptIssue[] = rawIssues
+  const issues: TextIssue[] = rawIssues
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
     .map((item) => ({
-      type: normalizeIssueType(item.type),
+      type:
+        typeof item.type === 'string' && VALID_ISSUE_TYPES.has(item.type as IssueType)
+          ? (item.type as IssueType)
+          : 'throat_clearing',
       quote: typeof item.quote === 'string' && item.quote.trim() ? item.quote.trim() : null,
       reason:
         typeof item.reason === 'string' && item.reason.trim()
           ? item.reason.trim()
-          : '该处表达可进一步收紧。',
+          : 'Reads padded or synthetic.',
       suggestion:
         typeof item.suggestion === 'string' && item.suggestion.trim()
           ? item.suggestion.trim()
-          : '替换为明确、可校验的约束条件。',
+          : 'Tighten into plain phrasing.',
     }));
 
-  const optimizedConcise =
-    typeof record.optimized_concise === 'string' ? record.optimized_concise.trim() : '';
-  const optimizedStrict =
-    typeof record.optimized_strict === 'string' ? record.optimized_strict.trim() : '';
+  const cleanText =
+    typeof record.optimized_clean === 'string' ? record.optimized_clean.trim() : '';
+  const lightText =
+    typeof record.optimized_light === 'string' ? record.optimized_light.trim() : '';
 
-  if (!optimizedConcise || !optimizedStrict) {
-    throw new Error(
-      `返回 JSON 缺少 optimized_concise 或 optimized_strict 字段。原始片段：${previewSnippet(raw)}`,
-    );
+  if (!cleanText || !lightText) {
+    throw new Error(`Missing optimized_clean or optimized_light field: ${previewSnippet(raw)}`);
   }
 
   return {
     score,
     summary,
     issues,
-    optimized_concise: optimizedConcise,
-    optimized_strict: optimizedStrict,
+    optimized_clean: cleanText,
+    optimized_light: lightText,
   };
 }
 
-export interface DiagnoseOptions {
-  prompt: string;
-  scenario: Scenario;
+export interface CleanWithLLMOptions {
+  text: string;
+  mode: ContentMode;
   config: ApiConfig;
   locale?: Locale;
   signal?: AbortSignal;
   timeoutMs?: number;
 }
 
-export interface DiagnoseResponse {
-  result: DiagnosisResult;
+export interface CleanWithLLMResponse {
+  result: CleanResult;
   usage: AnalysisUsage;
   rawContent: string;
 }
@@ -318,7 +231,6 @@ interface ChatCompletionPayload {
     completion_tokens?: number;
     total_tokens?: number;
   };
-  error?: { message?: string };
 }
 
 function readMessageContent(payload: ChatCompletionPayload): string {
@@ -334,32 +246,11 @@ function readMessageContent(payload: ChatCompletionPayload): string {
 }
 
 function createHeaders(config: ApiConfig): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const key = config.apiKey.trim();
-  if (key) {
-    headers.Authorization = `Bearer ${key}`;
-  }
-  // OpenRouter recommends optional attribution headers, harmless elsewhere? Better only send for OpenRouter.
-  if (/openrouter\.ai/i.test(config.baseUrl)) {
-    headers['X-Title'] = 'PromptLint';
-  }
+  if (key) headers.Authorization = `Bearer ${key}`;
+  if (/openrouter\.ai/i.test(config.baseUrl)) headers['X-Title'] = 'SlopClean';
   return headers;
-}
-
-async function sendChatRequest(
-  url: string,
-  config: ApiConfig,
-  body: Record<string, unknown>,
-  signal: AbortSignal,
-): Promise<Response> {
-  return fetch(url, {
-    method: 'POST',
-    headers: createHeaders(config),
-    body: JSON.stringify(body),
-    signal,
-  });
 }
 
 function mergeSignals(
@@ -368,47 +259,37 @@ function mergeSignals(
 ): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
   const timer = window.setTimeout(() => {
-    controller.abort(new DOMException(`请求超时（>${Math.round(timeoutMs / 1000)}s）`, 'TimeoutError'));
+    controller.abort(new DOMException(`Timeout (>${Math.round(timeoutMs / 1000)}s)`, 'TimeoutError'));
   }, timeoutMs);
-
-  const onCallerAbort = () => {
-    controller.abort(callerSignal?.reason ?? new DOMException('已取消诊断请求', 'AbortError'));
+  const onAbort = () => {
+    controller.abort(callerSignal?.reason ?? new DOMException('Cancelled', 'AbortError'));
   };
-
   if (callerSignal) {
-    if (callerSignal.aborted) {
-      onCallerAbort();
-    } else {
-      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
-    }
+    if (callerSignal.aborted) onAbort();
+    else callerSignal.addEventListener('abort', onAbort, { once: true });
   }
-
   return {
     signal: controller.signal,
     cleanup: () => {
       window.clearTimeout(timer);
-      callerSignal?.removeEventListener('abort', onCallerAbort);
+      callerSignal?.removeEventListener('abort', onAbort);
     },
   };
 }
 
-export async function diagnoseWithLLM({
-  prompt,
-  scenario,
+export async function cleanWithLLM({
+  text,
+  mode,
   config,
   locale = 'zh',
   signal: callerSignal,
   timeoutMs = 60_000,
-}: DiagnoseOptions): Promise<DiagnoseResponse> {
-  const promptLocale = detectPromptLocale(prompt, locale);
+}: CleanWithLLMOptions): Promise<CleanWithLLMResponse> {
+  const textLocale = detectTextLocale(text, locale);
   const url = normalizeCompletionsUrl(config.baseUrl);
   const model = config.model.trim();
-  if (!model) {
-    throw new Error(locale === 'en' ? 'Model name is required.' : 'Model 名称不能为空，请在设置中填写模型 ID。');
-  }
-  if (requiresApiKey(config) && !config.apiKey.trim()) {
-    throw new Error('MISSING_API_KEY');
-  }
+  if (!model) throw new Error('Model name is required.');
+  if (requiresApiKey(config) && !config.apiKey.trim()) throw new Error('MISSING_API_KEY');
 
   const startedAt = performance.now();
   const { signal, cleanup } = mergeSignals(callerSignal, timeoutMs);
@@ -416,26 +297,29 @@ export async function diagnoseWithLLM({
   try {
     const baseBody: Record<string, unknown> = {
       model,
-      temperature: 0.2,
+      temperature: 0.3,
       messages: [
-        { role: 'system', content: buildSystemPrompt(scenario, promptLocale) },
-        { role: 'user', content: buildUserPrompt(prompt, scenario, promptLocale) },
+        { role: 'system', content: buildSystemPrompt(mode, textLocale) },
+        { role: 'user', content: buildUserPrompt(text, mode, textLocale) },
       ],
     };
 
-    // First attempt with JSON mode for higher structural reliability
-    let response = await sendChatRequest(
-      url,
-      config,
-      { ...baseBody, response_format: { type: 'json_object' } },
+    let response = await fetch(url, {
+      method: 'POST',
+      headers: createHeaders(config),
+      body: JSON.stringify({ ...baseBody, response_format: { type: 'json_object' } }),
       signal,
-    );
+    });
 
-    // Some OpenAI-compatible relays or local models reject response_format with HTTP 400
     if (response.status === 400) {
-      const errorText = await response.clone().text();
-      if (/response_format|json_object|unsupported/i.test(errorText)) {
-        response = await sendChatRequest(url, config, baseBody, signal);
+      const errTxt = await response.clone().text();
+      if (/response_format|json_object|unsupported/i.test(errTxt)) {
+        response = await fetch(url, {
+          method: 'POST',
+          headers: createHeaders(config),
+          body: JSON.stringify(baseBody),
+          signal,
+        });
       }
     }
 
@@ -443,44 +327,34 @@ export async function diagnoseWithLLM({
       const errBody = await response.text();
       let detail = errBody;
       try {
-        const parsedErr = JSON.parse(errBody) as { error?: { message?: string }; message?: string };
-        detail = parsedErr.error?.message || parsedErr.message || errBody;
+        const parsed = JSON.parse(errBody) as { error?: { message?: string }; message?: string };
+        detail = parsed.error?.message || parsed.message || errBody;
       } catch {
-        // leave plain text detail
+        // plain text
       }
-      throw new Error(`HTTP ${response.status}：${previewSnippet(detail)}`);
+      throw new Error(`HTTP ${response.status}: ${previewSnippet(detail)}`);
     }
 
     const payload = (await response.json()) as ChatCompletionPayload;
     const rawContent = readMessageContent(payload);
-    if (!rawContent) {
-      throw new Error('API 返回成功，但 choices[0].message.content 为空。');
-    }
+    if (!rawContent) throw new Error('Model returned an empty message.');
 
-    const result = parseDiagnosisJson(rawContent);
-    const latencyMs = Math.round(performance.now() - startedAt);
-
+    const result = parseCleanJson(rawContent);
     return {
       result,
       rawContent,
       usage: {
-        latencyMs,
+        latencyMs: Math.round(performance.now() - startedAt),
         promptTokens: payload.usage?.prompt_tokens,
         completionTokens: payload.usage?.completion_tokens,
         totalTokens: payload.usage?.total_tokens,
       },
     };
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('诊断已取消。');
-    }
-    if (err instanceof DOMException && err.name === 'TimeoutError') {
-      throw new Error(err.message);
-    }
+    if (err instanceof DOMException && err.name === 'AbortError') throw new Error('CANCELLED');
+    if (err instanceof DOMException && err.name === 'TimeoutError') throw new Error(err.message);
     if (err instanceof TypeError && /fetch|network/i.test(err.message)) {
-      throw new Error(
-        `网络请求失败（${err.message}）。请检查 Base URL 是否正确、是否允许浏览器跨域 (CORS) 访问。`,
-      );
+      throw new Error(`Network error (${err.message}). Check Base URL and CORS.`);
     }
     throw err;
   } finally {
@@ -493,46 +367,36 @@ export async function testApiConnection(
 ): Promise<{ ok: boolean; latencyMs: number; message: string }> {
   const url = normalizeCompletionsUrl(config.baseUrl);
   const model = config.model.trim();
-  if (!model) {
-    return { ok: false, latencyMs: 0, message: '请先填写 Model 名称。' };
-  }
+  if (!model) return { ok: false, latencyMs: 0, message: 'Model name is required.' };
   if (requiresApiKey(config) && !config.apiKey.trim()) {
-    return { ok: false, latencyMs: 0, message: '远程端点需要填写 API Key。' };
+    return { ok: false, latencyMs: 0, message: 'API key is required for remote endpoints.' };
   }
 
   const startedAt = performance.now();
   const { signal, cleanup } = mergeSignals(undefined, 15_000);
   try {
-    const response = await sendChatRequest(
-      url,
-      config,
-      {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: createHeaders(config),
+      body: JSON.stringify({
         model,
         max_tokens: 8,
         temperature: 0,
         messages: [{ role: 'user', content: 'ping' }],
-      },
+      }),
       signal,
-    );
+    });
     const latencyMs = Math.round(performance.now() - startedAt);
-
     if (!response.ok) {
       const errText = await response.text();
-      return {
-        ok: false,
-        latencyMs,
-        message: `HTTP ${response.status}：${previewSnippet(errText)}`,
-      };
+      return { ok: false, latencyMs, message: `HTTP ${response.status}: ${previewSnippet(errText)}` };
     }
-
-    return { ok: true, latencyMs, message: `连接成功（${latencyMs} ms）` };
+    return { ok: true, latencyMs, message: `Connected (${latencyMs} ms)` };
   } catch (err) {
-    const latencyMs = Math.round(performance.now() - startedAt);
-    const msg = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
-      latencyMs,
-      message: `连接失败：${msg}（若为本地 Ollama，请确认已配置 OLLAMA_ORIGINS=*）`,
+      latencyMs: Math.round(performance.now() - startedAt),
+      message: `${err instanceof Error ? err.message : String(err)}`,
     };
   } finally {
     cleanup();

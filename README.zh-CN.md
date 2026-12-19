@@ -1,66 +1,63 @@
-# PromptLint
+# SlopClean
 
 [English](./README.md) | **简体中文**
 
-> 像 ESLint 一样诊断 AI 提示词：挑毛病、脱水去噪、补全边界约束与行内 Diff 对比。
+**零后端、注重隐私的 AI 文本去味器**——**只服务于人类读者**。剔除 AI 客套首尾、职场黑话、清嗓水词、和稀泥端水腔与机械排版，保留自然段落节奏和真实人味。
 
-纯前端、零后端依赖，**不提供也不强求 API Key**。默认内置 **中英双语原生规则引擎（免 Key）**，打开即可完成实时静态检测、一键 `--fix` 原地修复、双版本编译与 Diff 对比，还能一键打包给免费的网页版 AI；有自己的 OpenAI 兼容 Key（或本地 Ollama）时，也可随时切换 **BYOK 模式** 解锁深度语义重构与多模型对比。
+> **明确区分：不是提示词优化器。** 提示词优化器面向 *AI 模型*（编译「任务 / 约束 / 输出格式」接口）；**SlopClean** 面向 *人类读者*：严禁插入指令模板或 `{{占位符}}`，严禁把连贯文章拆成冰冷的 1-2-3 清单，而是让文稿读起来像克制的人类专栏。
+
+> **仓库说明**：继续沿用现有 `Eric-gui-1/promptlint` 仓库与本地目录，避免旧链接与桌面快捷方式失效。
 
 ---
 
-## 双模式架构
+## 核心特性
 
-| 模式 | API Key | 成本 | 包含能力 |
-| --- | --- | --- | --- |
-| **原生引擎（默认）** | 无需填写 | ¥0 | 45+ 中英文静态规则、6 类逻辑冲突检测、代码块自动屏蔽、单项/一键 `eslint --fix` 修复、约束积木、按意图编译精简版与严谨版、行内/并排 Diff、**打包给网页 AI**。 |
-| **自有 API Key（可选）** | 自备（本地 Ollama 免填） | 直连服务商 | 深度语义 LLM 重构、连接测试、`response_format` 400 自动降级重试、JSON 容错解析、多模型并发对比。 |
+- **双引擎：不填 API Key 也能完整使用**
+  - **原生去味引擎（免 Key，默认）**：毫秒级纯本地规则与可读性分析，覆盖 **6 大文体**（`专栏 / 汇报 / 邮件 / 社媒 / 评论 / 日常`）与 **6 个去味开关**（`删客套首尾`、`黑话改人话`、`去清嗓水词`、`去和稀泥腔`、`去表情加粗`、`清单还原自然段`）。
+  - **一键交给网页 AI**：复制去 AI 味编辑指令与原文，免费粘贴到 ChatGPT / DeepSeek / Claude / Gemini 网页版精修。
+  - **可选 BYOK（兼容 OpenAI 格式）**：支持填入自己的 `DeepSeek`、`OpenAI`、`Gemini`、`OpenRouter`、`硅基流动` 或本地 `Ollama`（免 Key），仅保存在浏览器 `localStorage`。
+- **五类 AI 腔与水词诊断**
+  - `客套首尾`（`ai_framing`）：聊天机器人开场/收尾套话（“当然可以！”“希望这对你有帮助！”“总而言之，”）。
+  - `空洞大词`（`buzzword`）：职场黑话与浮夸词（`赋能 / 抓手 / 闭环 / 颗粒度 / 颠覆性 / delve / leverage / synergy`）。
+  - `过渡水词`（`throat_clearing`）：清嗓子垫词（“在当今快速发展的时代”“值得注意的是”“In today's fast-paced world”）。
+  - `和稀泥`（`hedging`）：两边讨好的端水句（“仁者见仁”“这是一个复杂的话题”“It's a nuanced topic”）。
+  - `机械排版`（`mechanical_structure`）：加粗小标题（`**亮点：**`）、装饰 Emoji 堆砌、密集破折号与专栏/邮件里的机械列表。
+- **面向读者的指标与核对体验**
+  - 环形 **人感分（0–100）**、**阅读时长对比** 与 **删减百分比**（如 `-37%`、`-66%`）。
+  - 统一 **四栏工作台**：`问题`（支持逐条原地处理）· `去噪正文` · `轻修版` · `Diff`（词级/字级 + 行内/并排）。
+  - **关键数字防误删提醒**：如果改写版漏掉了原文中的数字、百分比或日期，会主动黄色预警。
+  - **代码块与链接保护**：自动屏蔽围栏代码块、行内反引号与 URL，不误改技术片段与参数。
+- **6 个中英双语反面教材样本（免 Key 即看）**
+  - `专栏文章` · `职场汇报` · `机械邮件` · `社媒文案` · `和稀泥评论` · `AI 长回复`，打开页面即可体验前后对比。
+- **完整中英双语界面 & 双主题**
+  - 顶部一键切换 `中文 / EN`，支持 **深色石墨（Obsidian Dark）** 与 **浅色纸面（Gallery Light）**。
+- **多模型横向对比 & Markdown 报告导出**
+  - 可并发对比原生基线与多个模型配置档；支持导出 `.md` 去味报告并保存最近 10 条历史记录。
 
-## 核心功能
-
-- **完整中英双语（`中文` / `EN`）**：顶部一键切换语言（写入 `localStorage`），界面、演示样例、诊断原因、修复补丁、编译器输出与导出报告全部双语化；原生引擎还会**自动识别 Prompt 本身的语言**，不会在中英文混用时串语言。
-- **6 大专属场景 & 双语样例**：覆盖 `通用`、`代码`、`Agent`（防 Prompt 注入隔离、工具失败兜底与 JSON 协议）、`分析`、`写作` 与 `学术`（禁编文献/DOI、去绝对化夸张措辞）；每个场景均配备中英双语基准样例。
-- **清爽高质感工作台 UI**：深色曜石 / 浅色画廊白双主题，圆形清晰度仪表盘 + 右侧一体式 **`问题 | 精简版 | 严谨版 | Diff`** 标签检查器（首屏即可完整查看），并折叠收纳约束积木减少视觉干扰。
-- **实时静态检查 & 一键 `--fix`**：
-  - 检测模糊词、虚构年限人设、情绪口令、客套寒暄、6 类逻辑冲突（篇幅 / 语气 / 输出范围 / 受众 / 严谨度 / 格式）、写作缺受众、长句未分段、缺少格式与防幻觉约束。
-  - 自动跳过 Markdown ```` ``` ```` 代码块，避免误报代码内容。
-  - 单项修复或一键全部修复后实时涨分，同时保留修复前原文到 `Diff` 视图供核对。
-- **约束与格式积木**：一键追加/移除 `禁编造`、`禁客套`、`仅据原文`、`最小改动`、`分点列表`、`表格输出`、`JSON`、`限 200 字`。
-- **占位符保护**：自动识别并校验 `{{var}}`、`{var}`、`<tag>`、`[占位符]`，若新版本丢失变量立即提示。
-- **多模型横向对比 & 历史导出**：支持保存多个配置档与原生基线并发对比；最近 10 次记录保存在本机浏览器，支持一键导出 Markdown 诊断报告。
-
-## 支持的 BYOK 预设端点
-
-| 提供商 | Base URL | 默认模型示例 | 需要 API Key |
-| --- | --- | --- | --- |
-| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` | 是 |
-| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` | 是 |
-| Gemini（OpenAI 兼容） | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` | 是 |
-| OpenRouter | `https://openrouter.ai/api/v1` | `openai/gpt-4o-mini` | 是 |
-| 硅基流动 | `https://api.siliconflow.cn/v1` | `Qwen/Qwen2.5-72B-Instruct` | 是 |
-| Ollama（本地） | `http://localhost:11434/v1` | `qwen2.5:7b` | 否 |
-
-> **隐私说明**：所有 API Key、配置档、历史、主题与语言设置均仅保存在浏览器 `localStorage`，请求直连你配置的端点，无中转后端。本地 Ollama 若遇跨域限制，请设置 `OLLAMA_ORIGINS=*` 后重启。
-
-## 技术栈
-
-- React 18 + TypeScript (Strict) + Vite 6
-- Tailwind CSS 3（RGB CSS 变量石墨 / 暖纸主题系统）
-- `lucide-react` & `diff` v9（`diffWordsWithSpace` / `diffChars`）
-- `vitest` v5 单元测试
+---
 
 ## 本地运行
 
 ```bash
 npm install
-npm run dev      # 启动开发服务器 (http://localhost:5173)
-npm test         # 运行单元测试
-npm run build    # TypeScript 检查 + 生产构建 (dist/)
+npm run dev      # 启动本地开发服务
+npm test         # 运行 Vitest 单元测试与红线模拟测试（27 项）
+npm run build    # TypeScript 类型检查 + 静态生产构建（dist/）
+npm run preview  # 本地预览构建产物
 ```
 
-## 部署（GitHub Pages / Vercel）
+---
 
-已配置 `base: './'` 相对路径，可直接导入 Vercel / Netlify / GitHub Pages。如需 GitHub Pages 自动部署，将 [`docs/github-pages-workflow.yml.example`](./docs/github-pages-workflow.yml.example) 复制为 `.github/workflows/deploy.yml` 并推送至 `main`，随后在 `Settings → Pages` 中选择 **GitHub Actions**。
+## 技术栈
 
-## License
+- **Vite + React + TypeScript + Tailwind CSS**
+- **`lucide-react`** — 极简图标库
+- **`diff`** — 词级 / 字级红绿对比
+- **`vitest`** — 单元、边界、幂等性与人话红线测试
 
-[MIT](./LICENSE)
+---
+
+## 隐私与开源协议
+
+- **零后端**：全部诊断与去味在浏览器本地完成；如配置 API Key，仅保存在本机 `localStorage` 并直连你填写的端点。
+- **MIT License**

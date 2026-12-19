@@ -9,15 +9,15 @@ import {
   Settings2,
   Sun,
 } from 'lucide-react';
-import { EXAMPLE_PROMPTS } from '../core/examples';
+import { EXAMPLE_SAMPLES } from '../core/examples';
 import { UI_COPY } from '../core/i18n';
-import type { ExamplePrompt, Locale, ThemeMode } from '../core/types';
+import type { ExampleSample, Locale, ThemeMode } from '../core/types';
 
 interface HeaderProps {
   locale: Locale;
   onToggleLocale: () => void;
   activeExampleId: string | null;
-  onSelectExample: (example: ExamplePrompt) => void;
+  onSelectExample: (example: ExampleSample) => void;
   hasApiReady: boolean;
   activeModel: string;
   historyCount: number;
@@ -64,33 +64,31 @@ export function Header({
     };
   }, [samplesOpen]);
 
-  const activeExample = EXAMPLE_PROMPTS.find((e) => e.id === activeExampleId);
+  const activeExample = EXAMPLE_SAMPLES.find((e) => e.id === activeExampleId);
 
   return (
     <header className="sticky top-0 z-30 border-b border-line-subtle bg-surface-0/75 backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-4 px-4 sm:px-6">
-        {/* Left: Brand + Spacious Sample Dropdown */}
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#7c80fa] to-[#4e50d8] shadow-brand">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
-                  d="M5 7h14M5 12h8.5M5 17h11"
+                  d="M5 7h14M5 12h10M5 17h7"
                   stroke="#fff"
                   strokeWidth="2.3"
                   strokeLinecap="round"
                 />
-                <circle cx="19" cy="15.5" r="2.6" fill="#6ee7b7" />
+                <circle cx="18.5" cy="17" r="2.4" fill="#6ee7b7" />
               </svg>
             </div>
             <span className="text-[15px] font-semibold tracking-[-0.02em] text-ink-primary">
-              PromptLint
+              {t.brandName}
             </span>
           </div>
 
           <span className="hidden h-4 w-px bg-line-subtle sm:inline-block" />
 
-          {/* Clean Samples Dropdown */}
           <div className="relative" ref={dropdownRef}>
             <button
               type="button"
@@ -108,7 +106,7 @@ export function Header({
                 <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                   {t.headerExamples}
                 </div>
-                {EXAMPLE_PROMPTS.map((ex) => {
+                {EXAMPLE_SAMPLES.map((ex) => {
                   const active = activeExampleId === ex.id;
                   const score = ex.result[locale].score;
                   return (
@@ -131,7 +129,7 @@ export function Header({
                         </div>
                         <div className="truncate text-[11px] text-ink-muted">
                           {ex.tag[locale]} · {ex.result[locale].issues.length}{' '}
-                          {locale === 'en' ? 'issues' : '问题'}
+                          {locale === 'en' ? 'tells' : '处AI腔'}
                         </div>
                       </div>
                       <span className="shrink-0 rounded-md bg-accent-crimson/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-crimson tabular-nums">
@@ -145,7 +143,6 @@ export function Header({
           </div>
         </div>
 
-        {/* Right: Clean Calm Controls */}
         <div className="flex items-center gap-1">
           <button
             type="button"

@@ -6,44 +6,38 @@ import {
   Eraser,
   KeyRound,
   Loader2,
-  Plus,
   Sparkles,
   Square,
   Wand2,
 } from 'lucide-react';
-import {
-  CONSTRAINT_CHIPS,
-  getFixLabel,
-  type ConstraintChip,
-} from '../core/fixer';
-import { SCENARIO_LABELS, UI_COPY } from '../core/i18n';
-import { computeLocalScore, runLocalLint } from '../core/rules';
-import { countChars, estimateTokens } from '../core/tokens';
+import { getFixLabel } from '../core/cleaner';
+import { MODE_LABELS, UI_COPY } from '../core/i18n';
+import { computeReadability } from '../core/readability';
+import { computeHumanScore, runSlopLint } from '../core/rules';
 import {
   ISSUE_TYPE_STYLE,
+  type CleanOptions,
+  type ContentMode,
   type EngineMode,
-  type ExamplePrompt,
   type Locale,
-  type LocalHint,
-  type Scenario,
+  type SlopHint,
 } from '../core/types';
 
 interface InputPanelProps {
   locale: Locale;
   value: string;
   onChange: (next: string) => void;
-  scenario: Scenario;
-  onScenarioChange: (scenario: Scenario) => void;
+  mode: ContentMode;
+  onModeChange: (mode: ContentMode) => void;
   engineMode: EngineMode;
   onEngineModeChange: (mode: EngineMode) => void;
-  activeExampleId: string | null;
-  onSelectExample: (example: ExamplePrompt) => void;
+  cleanOptions: CleanOptions;
+  onToggleOption: (key: keyof CleanOptions) => void;
   isLoading: boolean;
   onRunPrimary: () => void;
-  onApplyAllFixes: () => void;
-  onApplySingleHintFix: (hint: LocalHint) => void;
-  onToggleConstraintChip: (chip: ConstraintChip) => void;
-  onCopyMetaPrompt: () => void;
+  onCleanAll: () => void;
+  onCleanSingleHint: (hint: SlopHint) => void;
+  onCopyWebAi: () => void;
   onCancel: () => void;
   onClear: () => void;
   onOpenSettings: () => void;
@@ -52,29 +46,31 @@ interface InputPanelProps {
   highlightedQuote: string | null;
 }
 
-const SCENARIOS: Scenario[] = [
-  'general',
-  'coding',
-  'agent',
-  'analysis',
-  'writing',
-  'academic',
+const MODES: ContentMode[] = ['article', 'report', 'email', 'social', 'opinion', 'casual'];
+const OPTION_KEYS: Array<keyof CleanOptions> = [
+  'cutFraming',
+  'plainWords',
+  'cutFillers',
+  'cutHedging',
+  'stripFormatting',
+  'mergeToProse',
 ];
 
 export function InputPanel({
   locale,
   value,
   onChange,
-  scenario,
-  onScenarioChange,
+  mode,
+  onModeChange,
   engineMode,
   onEngineModeChange,
+  cleanOptions,
+  onToggleOption,
   isLoading,
   onRunPrimary,
-  onApplyAllFixes,
-  onApplySingleHintFix,
-  onToggleConstraintChip,
-  onCopyMetaPrompt,
+  onCleanAll,
+  onCleanSingleHint,
+  onCopyWebAi,
   onCancel,
   onClear,
   onOpenSettings,
@@ -84,24 +80,22 @@ export function InputPanel({
 }: InputPanelProps) {
   const t = UI_COPY[locale];
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [guardrailsOpen, setGuardrailsOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
   const hints = useMemo(
-    () => runLocalLint(value, scenario, locale),
-    [value, scenario, locale],
+    () => runSlopLint(value, mode, locale, cleanOptions),
+    [value, mode, locale, cleanOptions],
   );
-  const liveScore = useMemo(() => computeLocalScore(value, hints), [value, hints]);
+  const liveScore = useMemo(() => computeHumanScore(value, hints), [value, hints]);
   const fixableCount = useMemo(
-    () => hints.filter((h) => Boolean(getFixLabel(h.ruleId, h.type, locale))).length,
+    () => hints.filter((h) => Boolean(getFixLabel(h.ruleId, locale))).length,
     [hints, locale],
   );
-  const activeGuardrails = useMemo(
-    () => CONSTRAINT_CHIPS.filter((c) => c.detect.test(value)).length,
-    [value],
+  const enabledOptionsCount = useMemo(
+    () => OPTION_KEYS.filter((k) => cleanOptions[k]).length,
+    [cleanOptions],
   );
-
-  const chars = countChars(value);
-  const tokens = estimateTokens(value);
+  const stats = useMemo(() => computeReadability(value, locale), [value, locale]);
 
   const scoreTone = !value.trim()
     ? 'text-ink-muted'
@@ -111,16 +105,14 @@ export function InputPanel({
         ? 'text-accent-amber'
         : 'text-accent-crimson';
 
-  const handleSelectHint = (hint: LocalHint) => {
+  const handleSelectHint = (hint: SlopHint) => {
     const el = textareaRef.current;
     if (el && typeof hint.start === 'number' && typeof hint.end === 'number') {
       el.focus();
       el.setSelectionRange(hint.start, hint.end);
       return;
     }
-    if (getFixLabel(hint.ruleId, hint.type, locale)) {
-      onApplySingleHintFix(hint);
-    }
+    if (getFixLabel(hint.ruleId, locale)) onCleanSingleHint(hint);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -133,7 +125,7 @@ export function InputPanel({
 
   return (
     <section className="studio-sheet flex flex-col gap-4 p-5 sm:p-6">
-      {/* Top Bar: Mode Switch + Clear */}
+      {/* Mode Switch + Clear */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           className="inline-flex rounded-xl bg-surface-2 p-1 text-xs"
@@ -195,15 +187,11 @@ export function InputPanel({
         </div>
       </div>
 
-      {/* Clean 6-Scenario Pill Selector */}
-      <div
-        className="grid grid-cols-3 gap-1.5 sm:grid-cols-6"
-        role="radiogroup"
-        aria-label="Scenario"
-      >
-        {SCENARIOS.map((key) => {
-          const meta = SCENARIO_LABELS[locale][key];
-          const active = scenario === key;
+      {/* 6 Human-Prose Genre Pills */}
+      <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6" role="radiogroup" aria-label="Genre">
+        {MODES.map((key) => {
+          const meta = MODE_LABELS[locale][key];
+          const active = mode === key;
           return (
             <button
               key={key}
@@ -211,7 +199,7 @@ export function InputPanel({
               role="radio"
               aria-checked={active}
               title={meta.description}
-              onClick={() => onScenarioChange(key)}
+              onClick={() => onModeChange(key)}
               className={`rounded-lg border py-1.5 text-center text-xs font-medium transition ${
                 active
                   ? 'border-brand/40 bg-brand/[0.11] text-brand'
@@ -224,8 +212,8 @@ export function InputPanel({
         })}
       </div>
 
-      {/* Spacious Inset Prompt Editor */}
-      <div className="group flex flex-col rounded-xl border border-line-subtle bg-surface-2/55 transition focus-within:border-brand/45 focus-within:ring-4 focus-within:ring-brand/10">
+      {/* Spacious Inset Prose Editor (sans font feels warmer and more human than raw code!) */}
+      <div className="flex flex-col rounded-xl border border-line-subtle bg-surface-2/55 transition focus-within:border-brand/45 focus-within:ring-4 focus-within:ring-brand/10">
         <textarea
           ref={textareaRef}
           value={value}
@@ -234,17 +222,16 @@ export function InputPanel({
           rows={11}
           spellCheck={false}
           placeholder={t.placeholder}
-          className="w-full flex-1 resize-y bg-transparent px-4 pt-4 pb-2 font-mono text-[13.5px] leading-[1.8] text-ink-primary placeholder:text-ink-muted/65 focus:outline-none"
+          className="w-full flex-1 resize-y bg-transparent px-4 pt-4 pb-2 font-sans text-[14px] leading-[1.85] text-ink-primary placeholder:text-ink-muted/65 focus:outline-none"
         />
 
-        {/* Quiet integrated editor footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-1 font-mono text-[11px] text-ink-muted">
-          <div className="flex items-center gap-3 tabular-nums">
+          <div className="flex flex-wrap items-center gap-3 tabular-nums">
             <span>
-              {chars} {t.chars}
+              {stats.chars} {t.chars}
             </span>
             <span>
-              ~{tokens} {t.estTokens}
+              {t.readTime} {stats.readLabel}
             </span>
             {value.trim() && (
               <span className={`font-medium ${scoreTone}`}>
@@ -262,7 +249,7 @@ export function InputPanel({
         </div>
       </div>
 
-      {/* Inline Warnings Strip (clean, airy, only shows chips when issues exist) */}
+      {/* Slop Chips */}
       {value.trim() && hints.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {hints.slice(0, 6).map((hint) => {
@@ -288,7 +275,7 @@ export function InputPanel({
           {fixableCount > 0 && (
             <button
               type="button"
-              onClick={onApplyAllFixes}
+              onClick={onCleanAll}
               className="ml-auto inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-ink-primary transition hover:bg-surface-3"
             >
               <Wand2 className="h-3 w-3 text-brand" />
@@ -324,7 +311,7 @@ export function InputPanel({
             </button>
             <button
               type="button"
-              onClick={onCopyMetaPrompt}
+              onClick={onCopyWebAi}
               disabled={!value.trim()}
               title={t.copyWebAiTitle}
               className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-1 px-4 text-sm font-medium text-ink-primary transition hover:bg-surface-2 disabled:pointer-events-none disabled:opacity-45"
@@ -346,7 +333,7 @@ export function InputPanel({
             </button>
             <button
               type="button"
-              onClick={onApplyAllFixes}
+              onClick={onCleanAll}
               disabled={!value.trim() || fixableCount === 0}
               className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface-1 px-4 text-sm font-medium text-ink-primary transition hover:bg-surface-2 disabled:pointer-events-none disabled:opacity-45"
             >
@@ -357,48 +344,41 @@ export function InputPanel({
         )}
       </div>
 
-      {/* Collapsible Guardrail Blocks Drawer (keeps canvas uncluttered!) */}
+      {/* Collapsible Cleaning Rule Toggles */}
       <div className="border-t border-line-subtle pt-3">
         <button
           type="button"
-          onClick={() => setGuardrailsOpen((v) => !v)}
+          onClick={() => setOptionsOpen((v) => !v)}
           className="flex w-full items-center justify-between text-xs font-medium text-ink-secondary transition hover:text-ink-primary"
         >
           <span className="inline-flex items-center gap-2">
-            <span>{t.guardrailToggle}</span>
-            {activeGuardrails > 0 && (
-              <span className="rounded-full bg-accent-sage/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-sage tabular-nums">
-                {activeGuardrails}
-              </span>
-            )}
+            <span>{t.optionsToggle}</span>
+            <span className="rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-secondary tabular-nums">
+              {enabledOptionsCount}/{OPTION_KEYS.length}
+            </span>
           </span>
           <ChevronDown
-            className={`h-3.5 w-3.5 opacity-60 transition ${guardrailsOpen ? 'rotate-180' : ''}`}
+            className={`h-3.5 w-3.5 opacity-60 transition ${optionsOpen ? 'rotate-180' : ''}`}
           />
         </button>
 
-        {guardrailsOpen && (
+        {optionsOpen && (
           <div className="mt-3 flex flex-wrap gap-1.5 animate-panel-in">
-            {CONSTRAINT_CHIPS.map((chip) => {
-              const active = chip.detect.test(value);
+            {OPTION_KEYS.map((key) => {
+              const active = cleanOptions[key];
               return (
                 <button
-                  key={chip.id}
+                  key={key}
                   type="button"
-                  onClick={() => onToggleConstraintChip(chip)}
-                  title={chip.snippet[locale]}
+                  onClick={() => onToggleOption(key)}
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                     active
                       ? 'border-accent-sage/40 bg-accent-sage/12 text-accent-sage'
-                      : 'border-line-subtle bg-surface-2/60 text-ink-secondary hover:border-line-strong hover:text-ink-primary'
+                      : 'border-line-subtle bg-surface-2/60 text-ink-muted hover:border-line-strong hover:text-ink-primary'
                   }`}
                 >
-                  {active ? (
-                    <Check className="h-3 w-3" />
-                  ) : (
-                    <Plus className="h-3 w-3 opacity-55" />
-                  )}
-                  <span>{chip.label[locale]}</span>
+                  {active && <Check className="h-3 w-3" />}
+                  <span>{t.optionLabels[key]}</span>
                 </button>
               );
             })}

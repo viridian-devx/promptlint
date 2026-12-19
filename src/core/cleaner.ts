@@ -1,0 +1,508 @@
+import { detectTextLocale } from './i18n';
+import { maskProtectedSpans } from './mask';
+import { buildSystemPrompt, buildUserPrompt } from './prompts';
+import { computeHumanScore, runSlopLint } from './rules';
+import {
+  DEFAULT_CLEAN_OPTIONS,
+  type CleanOptions,
+  type CleanResult,
+  type ContentMode,
+  type Locale,
+  type SlopHint,
+  type TextIssue,
+} from './types';
+
+interface RewriteRule {
+  pattern: RegExp;
+  replacement: string;
+  optionKey: keyof CleanOptions;
+  tier: 'light' | 'full';
+}
+
+const REWRITE_RULES: RewriteRule[] = [
+  // ---- Framing (both light & full) ----
+  {
+    pattern: /(?:(?:好的|当然可以|没问题|当然|我很乐意)[！!，,。]*\s*)+(?:这是一个(?:非常|很)?好的(?:问题|提议|想法)[！!。]*\s*)?(?:(?:下面|以下)(?:是|为|我)(?:你|您)?(?:一封|一篇|一段|一份|一个)?(?:为|给)?(?:你|您)?(?:准备|生成|整理|撰写|润色|提供|总结)?的?[^：:\n]{0,28}[：:]\s*)?/g,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'light',
+  },
+  {
+    pattern: /(?:下面|以下)(?:是|为|我)(?:你|您)?(?:一封|一篇|一段|一份|一个)?(?:为|给)?(?:你|您)?(?:准备|生成|整理|撰写|润色|提供|总结)?的?[^：:\n]{0,28}[：:]\s*/g,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'light',
+  },
+  {
+    pattern: /这是一个(?:非常|很)?好的(?:问题|提议|想法)[！!。]*\s*/g,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'light',
+  },
+  {
+    pattern: /希望(?:这(?:篇|个|些|份)?(?:内容|回答|文章|建议|邮件|回复)?)?(?:能)?(?:帮到|对)(?:你|您)(?:有所帮助|有帮助|有用)?[！!。]*\s*(?:如果(?:你|您)?还有(?:任何|其他)?(?:问题|疑问|需要)[，,。]?(?:请)?随时(?:告诉我|提问|联系我)[！!。]*)?/g,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'light',
+  },
+  {
+    pattern: /(?:如果)?(?:你|您)还有(?:任何|其他)?(?:问题|疑问)[，,。]?(?:请)?随时(?:告诉我|联系我)[！!。]*|如有(?:任何)?疑问[，,]?欢迎随时交流[！!。]*|希望这封邮件一切安好[，,。！!]*/g,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'light',
+  },
+  {
+    pattern: /^(?:(?:certainly|sure|of course|absolutely|great question|that's a (?:very |really )?(?:great|insightful|good) (?:question|point))[!,.]*\s*)+(?:here(?:'s| is| are) (?:a |the |your |an )?[^:\n]{0,48}[:.]\s*)?/gim,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'light',
+  },
+  {
+    pattern: /\bi hope this email finds you well[.,!]*\s*/gi,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'light',
+  },
+  {
+    pattern: /(?:i hope this helps[!.]*\s*)?(?:(?:please )?let me know|feel free to reach out) if you (?:have any (?:other |further )?questions|need anything else)[!.]*|i hope this helps[!.]*/gi,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'light',
+  },
+  {
+    pattern: /(?:总而言之|综上所述|归根结底|简而言之|总的来说)[，,]\s*/g,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'full',
+  },
+  {
+    pattern: /\b(?:in conclusion|to summarize|all in all|in summary|ultimately, at the end of the day|at the end of the day)[,]\s*/gi,
+    replacement: '',
+    optionKey: 'cutFraming',
+    tier: 'full',
+  },
+
+  // ---- Formatting (light strips emojis & bold stars) ----
+  {
+    pattern: /[🚀✨💡✅🎯🔥⭐️🌟📌🎉👉]+/g,
+    replacement: '',
+    optionKey: 'stripFormatting',
+    tier: 'light',
+  },
+  {
+    pattern: /\*\*([^*\n]{1,32})\*\*/g,
+    replacement: '$1',
+    optionKey: 'stripFormatting',
+    tier: 'light',
+  },
+  {
+    pattern: /\s*——\s*/g,
+    replacement: '，',
+    optionKey: 'stripFormatting',
+    tier: 'full',
+  },
+  {
+    pattern: /\s+—\s+/g,
+    replacement: ', ',
+    optionKey: 'stripFormatting',
+    tier: 'full',
+  },
+
+  // ---- Throat-clearing fillers ----
+  {
+    pattern: /在当今(?:这个)?(?:(?:快速发展的|瞬息万变的|信息爆炸的|数字化|互联网|AI)[的]?\s*){1,3}(?:时代|社会|背景)下?[，,]\s*|随着(?:科技|互联网|AI|社会)?的(?:飞速|不断|快速)发展[，,]\s*/g,
+    replacement: '',
+    optionKey: 'cutFillers',
+    tier: 'light',
+  },
+  {
+    pattern: /不仅([^。！？\n]{2,20}[，,])\s*更重要的是/g,
+    replacement: '不仅$1也',
+    optionKey: 'cutFillers',
+    tier: 'full',
+  },
+  {
+    pattern: /值得注意的是[，,]\s*|需要指出的是[，,]\s*|不可否认的是[，,]\s*|显而易见的是?[，,]\s*|毋庸置疑[，,]\s*|众所周知[，,]\s*|事实上[，,]\s*|本质上(?:来说)?[，,]\s*|从某种意义上(?:来说|讲)?[，,]\s*|换句话说[，,]\s*|正如前文所述[，,]\s*|此外[，,]\s*|不仅如此[，,]\s*|与此同时[，,]\s*|更重要的是[，,]?\s*/g,
+    replacement: '',
+    optionKey: 'cutFillers',
+    tier: 'full',
+  },
+  {
+    pattern: /\bin today's (?:(?:fast[- ]paced|ever[- ]changing|rapidly[- ]changing|digital|modern)(?:,\s*|\s+)){1,3}(?:world|landscape|era)[,]\s*/gi,
+    replacement: '',
+    optionKey: 'cutFillers',
+    tier: 'light',
+  },
+  {
+    pattern: /\bit is (?:worth|important|crucial|essential) (?:noting|to (?:note|remember|mention)) that\s+/gi,
+    replacement: '',
+    optionKey: 'cutFillers',
+    tier: 'full',
+  },
+  {
+    pattern: /\b(?:needless to say|it goes without saying(?: that)?|as mentioned (?:earlier|above)|in other words|interestingly enough|moreover|furthermore|additionally|moving forward)[,]\s*/gi,
+    replacement: '',
+    optionKey: 'cutFillers',
+    tier: 'full',
+  },
+  { pattern: /\bin order to\b/gi, replacement: 'to', optionKey: 'cutFillers', tier: 'full' },
+  { pattern: /\bdue to the fact that\b/gi, replacement: 'because', optionKey: 'cutFillers', tier: 'full' },
+
+  // ---- Hedging / fence-sitting ----
+  {
+    pattern: /仁者见仁(?:[，,]?智者见智)?[，,。]?|视具体情况而定[，,。]?|这(?:本身)?是一个(?:非常|很)?(?:复杂|多元|值得探讨)的(?:话题|问题)[，,。]?|各有(?:各的|其)?利弊[，,。]?/g,
+    replacement: '',
+    optionKey: 'cutHedging',
+    tier: 'full',
+  },
+  {
+    pattern: /或许在某种程度上|在很大程度上|不得不说[，,]?|老实说[，,]?|坦率地讲[，,]?/g,
+    replacement: '',
+    optionKey: 'cutHedging',
+    tier: 'full',
+  },
+  {
+    pattern: /\bit's a (?:(?:complex|nuanced|multifaceted)(?:,\s*|\s+and\s+|\s+)){1,2}(?:topic|issue|question)(?: with no (?:easy|simple) answer)?[.,]?\s*/gi,
+    replacement: '',
+    optionKey: 'cutHedging',
+    tier: 'full',
+  },
+  {
+    pattern: /\bthere are (?:both )?pros and cons(?: to consider)?[.,]?\s*|(?:,?\s*and\s+)?\bit (?:ultimately )?depends on (?:your|the) (?:specific )?(?:situation|needs|context)[.,]?\s*/gi,
+    replacement: '',
+    optionKey: 'cutHedging',
+    tier: 'full',
+  },
+  {
+    pattern: /\b(?:on the one hand|on the other hand|to some extent|arguably)[, ]*|\bit's worth considering that\s+|\bhere's the thing[:.,]?\s*/gi,
+    replacement: '',
+    optionKey: 'cutHedging',
+    tier: 'full',
+  },
+
+  // ---- Compound & single plain human replacements (Chinese) ----
+  { pattern: /以前所未有的速度/g, replacement: '迅速', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /以([^，。；\n]{1,10})为抓手/g, replacement: '围绕$1', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /全链路闭环/g, replacement: '完整流程', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /精细化颗粒度管理/g, replacement: '细化管理', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /颗粒度对齐/g, replacement: '细节确认', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /跨部门高效对齐/g, replacement: '跨部门沟通', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /深度赋能/g, replacement: '支持', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /持续深耕/g, replacement: '专注', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /打出组合拳/g, replacement: '推进配套动作', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /成功实现/g, replacement: '实现', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /下一步[，,]/g, replacement: '接下来，', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /在这场时代浪潮中/g, replacement: '在变化中', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /赋能/g, replacement: '帮助', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /抓手/g, replacement: '重点', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /闭环/g, replacement: '流程', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /降本增效/g, replacement: '降本提效', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /颗粒度/g, replacement: '细节', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /对齐/g, replacement: '确认', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /组合拳/g, replacement: '配套做法', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /深耕/g, replacement: '专注', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /协同效应/g, replacement: '配合效果', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /顶层设计/g, replacement: '整体规划', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /生态圈/g, replacement: '生态', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /颠覆性|革命性/g, replacement: '明显', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /至关重要|举足轻重/g, replacement: '关键', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /前所未有/g, replacement: '少见', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /不言而喻/g, replacement: '明显', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /焕发(?:出)?(?:新的)?生机/g, replacement: '恢复活力', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /家人们谁懂啊[！!。]*/g, replacement: '', optionKey: 'plainWords', tier: 'light' },
+  { pattern: /简直是行业天花板[！!。]*|快来一起解锁无限可能吧[！!。]*/g, replacement: '', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /神器/g, replacement: '工具', optionKey: 'plainWords', tier: 'full' },
+
+  // ---- Tense-aware plain human replacements (English) ----
+  { pattern: /\bdelved(?: into)?\b/gi, replacement: 'explored', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bdelving(?: into)?\b/gi, replacement: 'exploring', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bdelve(?: into)?\b/gi, replacement: 'explore', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bleveraged\b|\butilized\b/gi, replacement: 'used', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bleverages\b|\butilizes\b/gi, replacement: 'uses', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bleveraging\b|\butilizing\b/gi, replacement: 'using', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bleverage\b|\butilize\b/gi, replacement: 'use', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\belevated\b/gi, replacement: 'improved', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\belevates\b/gi, replacement: 'improves', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\belevating\b/gi, replacement: 'improving', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\belevate\b/gi, replacement: 'improve', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bunlocks (?:your |the )?(?:full )?potential\b/gi, replacement: 'works better', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bunlocked (?:your |the )?(?:full )?potential\b/gi, replacement: 'worked better', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bunlocking (?:your |the )?(?:full )?potential\b/gi, replacement: 'working better', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bunlock (?:your |the )?(?:full )?potential\b/gi, replacement: 'work better', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bfostered\b/gi, replacement: 'built', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bfosters\b/gi, replacement: 'builds', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bfostering\b/gi, replacement: 'building', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bfoster\b/gi, replacement: 'build', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\brobust\b/gi, replacement: 'reliable', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bpivotal|crucial|paramount\b/gi, replacement: 'key', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bseamlessly\b/gi, replacement: 'smoothly', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bmultifaceted\b/gi, replacement: 'complex', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bholistic\b/gi, replacement: 'complete', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bgroundbreaking|revolutionary|game[- ]changing\b/gi, replacement: 'new', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bgame[- ]changer\b/gi, replacement: 'real improvement', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bsynergistic\b/gi, replacement: 'combined', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bsynergy\b/gi, replacement: 'teamwork', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bever[- ]evolving\b/gi, replacement: 'changing', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bcutting[- ]edge\b/gi, replacement: 'modern', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bvibrant\b/gi, replacement: 'healthy', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bnavigate the (?:complex )?landscape\b/gi, replacement: 'handle this space', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bunderscore(?:s|d)? the importance\b/gi, replacement: 'show why it matters', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\bparadigm shift\b/gi, replacement: 'big shift', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\btestament to\b/gi, replacement: 'sign of', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\btapestry\b/gi, replacement: 'mix', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /\brealm\b/gi, replacement: 'field', optionKey: 'plainWords', tier: 'full' },
+];
+
+export function tidyProse(text: string, locale: Locale): string {
+  let out = text
+    .replace(/\u200b|\u200c|\u200d|\ufeff/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/[，,]{2,}/g, '，')
+    .replace(/([，,；;])\s*([。！？；])/g, '$2')
+    .replace(/([。！？])\s*[，,]/g, '$1')
+    .replace(/^[，,、。.;:!?！？；：\s]+/, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([：；，。！？])\s+/g, '$1')
+    .replace(/的的/g, '的')
+    .trim()
+    .replace(/[，,；;]+$/g, locale === 'en' ? '.' : '。')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (locale === 'en') {
+    out = out
+      .replace(/,\s*(?:and|but)\s*$/i, '.')
+      .replace(/\s+(?:and|but|or)$/i, '.')
+      .replace(/^[a-z]/, (c) => c.toUpperCase())
+      .replace(/([.!?]\s+|\n\n)([a-z])/g, (_, sep: string, c: string) => `${sep}${c.toUpperCase()}`);
+  }
+  return out;
+}
+
+/**
+ * Unwraps mechanical bullet lists into flowing human paragraphs (NEVER the opposite!).
+ */
+export function unwrapBulletsToProse(text: string, locale: Locale): string {
+  const lines = text.split(/\r?\n/);
+  const resultBlocks: string[] = [];
+  let pendingItems: string[] = [];
+
+  const flushItems = () => {
+    if (pendingItems.length === 0) return;
+    const joined = pendingItems
+      .map((item) => item.replace(/[。！!.?？；;,，]+$/, '').trim())
+      .filter(Boolean)
+      .join(locale === 'en' ? '. ' : '。');
+    if (joined) {
+      resultBlocks.push(locale === 'en' ? `${joined}.` : `${joined}。`);
+    }
+    pendingItems = [];
+  };
+
+  for (const rawLine of lines) {
+    const bulletMatch = rawLine.match(/^\s*(?:[-*•]|\d+[.)、])\s+(.+)$/);
+    if (bulletMatch) {
+      pendingItems.push(bulletMatch[1].trim());
+    } else {
+      flushItems();
+      resultBlocks.push(rawLine);
+    }
+  }
+  flushItems();
+
+  return resultBlocks.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function applyRulesPass(
+  raw: string,
+  options: CleanOptions,
+  tier: 'light' | 'full',
+  locale: Locale,
+): string {
+  let text = raw.trim();
+  if (!text) return '';
+
+  for (const rule of REWRITE_RULES) {
+    if (!options[rule.optionKey]) continue;
+    if (tier === 'light' && rule.tier === 'full') continue;
+
+    const masked = maskProtectedSpans(text);
+    rule.pattern.lastIndex = 0;
+    const edits: Array<{ start: number; end: number; value: string }> = [];
+    let m: RegExpExecArray | null;
+    while ((m = rule.pattern.exec(masked)) !== null) {
+      if (m[0].length === 0) {
+        rule.pattern.lastIndex++;
+        continue;
+      }
+      const originalSlice = text.slice(m.index, m.index + m[0].length);
+      const nextSlice = originalSlice.replace(
+        new RegExp(rule.pattern.source, rule.pattern.flags.replace('g', '')),
+        rule.replacement,
+      );
+      edits.push({ start: m.index, end: m.index + m[0].length, value: nextSlice });
+    }
+    for (let i = edits.length - 1; i >= 0; i--) {
+      const e = edits[i];
+      text = `${text.slice(0, e.start)}${e.value}${text.slice(e.end)}`;
+    }
+  }
+
+  if (tier === 'full' && options.mergeToProse) {
+    text = unwrapBulletsToProse(text, locale);
+  }
+
+  return tidyProse(text, locale) || raw.trim();
+}
+
+export function applySingleSlopFix(
+  input: string,
+  hintOrIssue: Pick<SlopHint, 'ruleId' | 'quote' | 'start' | 'end'>,
+  locale: Locale,
+): string {
+  if (hintOrIssue.ruleId === 'mech-bullet-prose') {
+    return unwrapBulletsToProse(input, detectTextLocale(input, locale));
+  }
+
+  const rule = REWRITE_RULES.find((r) => {
+    if (!hintOrIssue.quote) return false;
+    r.pattern.lastIndex = 0;
+    return r.pattern.test(hintOrIssue.quote);
+  });
+
+  let start = typeof hintOrIssue.start === 'number' ? hintOrIssue.start : -1;
+  let end = typeof hintOrIssue.end === 'number' ? hintOrIssue.end : -1;
+  if ((start < 0 || end <= start) && hintOrIssue.quote) {
+    const idx = input.indexOf(hintOrIssue.quote);
+    if (idx !== -1) {
+      start = idx;
+      end = idx + hintOrIssue.quote.length;
+    }
+  }
+  if (start < 0 || end <= start) return input;
+
+  const originalSlice = input.slice(start, end);
+  const replacement = rule
+    ? originalSlice.replace(
+        new RegExp(rule.pattern.source, rule.pattern.flags.replace('g', '')),
+        rule.replacement,
+      )
+    : '';
+  return tidyProse(`${input.slice(0, start)}${replacement}${input.slice(end)}`, detectTextLocale(input, locale)) || input;
+}
+
+export function getFixLabel(ruleId: string | undefined, locale: Locale = 'zh'): string | null {
+  if (!ruleId) return null;
+  if (ruleId === 'readability-long-sentences') return null;
+  if (ruleId === 'mech-bullet-prose') return locale === 'en' ? 'To prose' : '合为段落';
+  if (ruleId.startsWith('buzzword-')) return locale === 'en' ? 'Plain word' : '改人话';
+  if (ruleId.startsWith('mech-contrast')) return null;
+  return locale === 'en' ? 'Cut' : '删去';
+}
+
+export function canFixIssue(issue: TextIssue): boolean {
+  return Boolean(getFixLabel(issue.ruleId));
+}
+
+export function cleanAllSlop(
+  input: string,
+  mode: ContentMode,
+  uiLocale: Locale = 'zh',
+  options: CleanOptions = DEFAULT_CLEAN_OPTIONS,
+): { text: string; appliedCount: number } {
+  const before = input.trim();
+  if (!before) return { text: '', appliedCount: 0 };
+  const textLocale = detectTextLocale(before, uiLocale);
+  const beforeHints = runSlopLint(before, mode, uiLocale, options);
+  const cleaned = applyRulesPass(before, options, 'full', textLocale);
+  const afterHints = runSlopLint(cleaned, mode, uiLocale, options);
+  const diffCount = Math.max(0, beforeHints.length - afterHints.length);
+  return {
+    text: cleaned,
+    appliedCount: cleaned !== before ? Math.max(1, diffCount) : 0,
+  };
+}
+
+function summarizeCleanResult(locale: Locale, score: number, issues: TextIssue[]): string {
+  const counts = {
+    framing: issues.filter((i) => i.type === 'ai_framing').length,
+    buzz: issues.filter((i) => i.type === 'buzzword').length,
+    filler: issues.filter((i) => i.type === 'throat_clearing').length,
+    hedge: issues.filter((i) => i.type === 'hedging').length,
+    mech: issues.filter((i) => i.type === 'mechanical_structure').length,
+  };
+
+  if (locale === 'en') {
+    const parts: string[] = [];
+    if (counts.framing) parts.push(`${counts.framing} framing`);
+    if (counts.buzz) parts.push(`${counts.buzz} buzzword${counts.buzz > 1 ? 's' : ''}`);
+    if (counts.filler) parts.push(`${counts.filler} filler`);
+    if (counts.hedge) parts.push(`${counts.hedge} hedge${counts.hedge > 1 ? 's' : ''}`);
+    if (counts.mech) parts.push(`${counts.mech} robotic`);
+    if (parts.length === 0) return `Voice score ${score}/100 — reads cleanly and naturally.`;
+    return `Detected ${parts.join(', ')}. Cleaned into smooth human paragraphs.`;
+  }
+
+  const parts: string[] = [];
+  if (counts.framing) parts.push(`${counts.framing} 处客套`);
+  if (counts.buzz) parts.push(`${counts.buzz} 个大词`);
+  if (counts.filler) parts.push(`${counts.filler} 处水词`);
+  if (counts.hedge) parts.push(`${counts.hedge} 处和稀泥`);
+  if (counts.mech) parts.push(`${counts.mech} 处机械腔`);
+  if (parts.length === 0) return `人感分 ${score}，行文自然干脆，几乎没有 AI 腔。`;
+  return `检出 ${parts.join('、')}，已去味并保留自然段落节奏。`;
+}
+
+/**
+ * Pure human-prose de-noiser (zero prompt-engineering templates, zero bullet conversion).
+ */
+export function runLocalClean(
+  rawInput: string,
+  mode: ContentMode,
+  uiLocale: Locale = 'zh',
+  options: CleanOptions = DEFAULT_CLEAN_OPTIONS,
+): CleanResult {
+  const input = rawInput.trim();
+  const textLocale = detectTextLocale(input, uiLocale);
+  const hints = runSlopLint(input, mode, uiLocale, options);
+  const score = computeHumanScore(input, hints);
+
+  const severityOrder: Record<TextIssue['type'], number> = {
+    ai_framing: 0,
+    hedging: 1,
+    buzzword: 2,
+    throat_clearing: 3,
+    mechanical_structure: 4,
+  };
+
+  const issues: TextIssue[] = hints
+    .map<TextIssue>((h) => ({
+      type: h.type,
+      quote: h.quote,
+      reason: h.reason,
+      suggestion: h.suggestion,
+      ruleId: h.ruleId,
+    }))
+    .sort((a, b) => severityOrder[a.type] - severityOrder[b.type]);
+
+  const optimizedClean = applyRulesPass(input, options, 'full', textLocale);
+  const optimizedLight = applyRulesPass(input, options, 'light', textLocale);
+
+  return {
+    score,
+    summary: summarizeCleanResult(textLocale, score, issues),
+    issues,
+    optimized_clean: optimizedClean,
+    optimized_light: optimizedLight,
+  };
+}
+
+export function buildMetaEditBundle(rawText: string, mode: ContentMode, uiLocale: Locale = 'zh'): string {
+  const textLocale = detectTextLocale(rawText, uiLocale);
+  const system = buildSystemPrompt(mode, textLocale);
+  const user = buildUserPrompt(rawText.trim(), mode, textLocale);
+  return `${system}\n\n---\n\n${user}`;
+}
