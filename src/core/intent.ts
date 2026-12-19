@@ -1,6 +1,7 @@
 import type { Locale, Scenario } from './types';
 
 export type UniversalIntent =
+  | 'prose'
   | 'story'
   | 'travel'
   | 'learning'
@@ -23,6 +24,7 @@ export type UniversalIntent =
 
 export interface ExtractedSlots {
   intent: UniversalIntent;
+  topic: string | null;
   coreGoal: string | null;
   lengthSpec: string | null;
   tones: string[];
@@ -41,6 +43,13 @@ export function detectUniversalIntent(text: string, scenario: Scenario): Univers
   }
   if (/小故事|短篇|故事|小说|童话|剧本|寓言|short story|fiction|fable|tale|bedtime story/i.test(text)) {
     return 'story';
+  }
+  if (
+    /一段文字|一段话|散文|随笔|日记|描写|描绘|写.{0,12}(?:的感觉|的氛围|的画面|的场景|的心情|的日常|的体验)|短文|小作文|\ba\s+(?:[a-z]+\s+){0,2}(?:paragraph|passage|vignette|reflection|essay|piece|description)\s+(?:about|on|of|capturing|describing)|write about|capture the feeling of/i.test(
+      text,
+    )
+  ) {
+    return 'prose';
   }
   if (/旅游|旅行|攻略|行程|景点|出游|\d+\s*[天日]游|去.+玩|itinerary|trip to|travel plan|vacation/i.test(text)) {
     return 'travel';
@@ -96,7 +105,9 @@ export function detectUniversalIntent(text: string, scenario: Scenario): Univers
 const TONE_MAP: Array<{ pattern: RegExp; label: Record<Locale, string> }> = [
   { pattern: /轻松|chill|relaxed|lighthearted/i, label: { zh: '轻松日常', en: 'lighthearted' } },
   { pattern: /幽默|搞笑|有趣|funny|witty|humorous/i, label: { zh: '适度幽默', en: 'lightly witty' } },
-  { pattern: /自然|接地气|真实|口语|natural|conversational|authentic/i, label: { zh: '自然流畅', en: 'natural & grounded' } },
+  { pattern: /平平常常|平实|朴素|朴实|生活化|白描|不浮夸|plainspoken|understated|everyday|unpretentious/i, label: { zh: '平实朴素', en: 'plain & understated' } },
+  { pattern: /顺口|流畅|顺畅|好读|smooth|readable|easy flow|flowing/i, label: { zh: '读感顺口', en: 'smooth flow' } },
+  { pattern: /自然|接地气|真实|口语|natural|conversational|authentic/i, label: { zh: '自然真实', en: 'natural & grounded' } },
   { pattern: /治愈|温暖|温馨|warm|cozy|comforting/i, label: { zh: '温暖治愈', en: 'warm & comforting' } },
   { pattern: /简洁|利落|干脆|crisp|concise|brief/i, label: { zh: '简洁利落', en: 'concise' } },
   { pattern: /客观|理性|中立|objective|neutral/i, label: { zh: '客观克制', en: 'objective' } },
@@ -108,7 +119,7 @@ const TONE_MAP: Array<{ pattern: RegExp; label: Record<Locale, string> }> = [
 const AI_SOUNDING_REGEX =
   /一看就是\s*ai|像\s*ai\s*写|ai\s*味|机器人味|生硬|机械感|sound(?:s)?\s*(?:like\s*ai|robotic)|ai[- ]sounding|less robotic/i;
 
-function extractLengthSpec(text: string, locale: Locale): string | null {
+function extractLengthSpec(text: string, locale: Locale, intent: UniversalIntent): string | null {
   // Exact numeric length (preserve verbatim!)
   const zhExact = text.match(/(\d+\s*(?:[-–~到至]\s*\d+)?\s*(?:个?字|词|句|条|点|段|分钟|天|日|小时))/);
   if (zhExact) return zhExact[1].replace(/\s+/g, '');
@@ -130,6 +141,9 @@ function extractLengthSpec(text: string, locale: Locale): string | null {
     return locale === 'en' ? '≤ 15 min total prep & cook' : '总耗时 ≤ 15 分钟';
   }
   if (/不用太长|不要太长|别太长|字数别太多|not too long|keep it short/i.test(text)) {
+    if (intent === 'prose') {
+      return locale === 'en' ? '150–250 words (single paragraph)' : '150–300 字（单段）';
+    }
     return locale === 'en' ? 'concise (≤ 300 words)' : '控制篇幅（≤ 400 字）';
   }
   if (/几天|a few days/i.test(text)) {
@@ -159,16 +173,23 @@ function extractAvoidClauses(text: string, locale: Locale): string[] {
     );
   }
 
-  // Extract concrete Chinese negative preferences ("不要太吓人", "别太累", "别太辣", "不用写得特别厉害")
-  const zhNegRegex = /(?:不要|别|不用|避免|不想|忌)\s*(?:那种|搞得|弄得|写得|讲得|说得)?([^，,。！？；\n]{2,18})/g;
+  // Extract concrete Chinese negative preferences ("不要太吓人", "不用写得很华丽", "不要好多成语堆在一起")
+  const zhNegRegex = /(?:不要|别|不用|少用|避免|不想|忌)\s*(?:那种|搞得|弄得|写得|讲得|说得)?([^，,。！？；\n]{2,18})/g;
   let m: RegExpExecArray | null;
   while ((m = zhNegRegex.exec(text)) !== null) {
     const raw = m[1].trim();
-    if (/ai|生硬|太长|太多|长$|编造|臆测|重构|泄露|客套|废话|太多大道理/i.test(raw)) {
+    if (/^ai|生硬|太长|太多|长$|编造|臆测|重构|泄露|客套|废话|太多大道理/i.test(raw)) {
       if (/太多大道理/.test(raw)) add(locale === 'en' ? 'preachy lectures' : '空泛说教与大道理');
       continue;
     }
-    if (/^(太|特别|很|过于)/.test(raw) || /吓人|恐怖|累|辣|贵|难|偏|假|广告|严肃|正式|死板|复杂|夸张/.test(raw)) {
+    if (/成语/.test(raw)) {
+      add(locale === 'en' ? 'piling up idioms' : '堆砌成语（改用白话细节描写）');
+    } else if (/华丽|辞藻|浮夸|煽情|矫情|鸡汤|升华|流水账|翻译腔|大词|排比/.test(raw)) {
+      const cleanRaw = raw
+        .replace(/^(?:太|特别|很|过于)\s*/, '')
+        .replace(/华丽/, '辞藻华丽、过度修辞');
+      add(cleanRaw);
+    } else if (/^(太|特别|很|过于)/.test(raw) || /吓人|恐怖|累|辣|贵|难|偏|假|广告|严肃|正式|死板|复杂|夸张|说教|套路/.test(raw)) {
       const normalized = raw
         .replace(/^太?吓人/, '恐怖惊悚情节')
         .replace(/^太?累/, '高强度赶路（留足休息时间）')
@@ -184,12 +205,12 @@ function extractAvoidClauses(text: string, locale: Locale): string[] {
     if (avoids.length >= 4) break;
   }
 
-  // Extract concrete English negative preferences ("nothing too scary", "not too spicy", "avoid ...")
-  const enNegRegex = /\b(?:nothing too|not too|avoid|no)\s+([a-z][a-z0-9\s-]{2,26})(?=[,.;!?\n]|$)/gi;
+  // Extract concrete English negative preferences ("nothing too scary", "avoid idioms", "not flowery")
+  const enNegRegex = /\b(?:nothing too|not too|not overly|avoid|without|no)\s+([a-z][a-z0-9\s-]{2,28})(?=[,.;!?\n]|$)/gi;
   while ((m = enNegRegex.exec(text)) !== null) {
     const raw = m[1].trim();
     if (/long|robotic|ai-sounding|fabricat|guess|preamble|refactor/i.test(raw)) continue;
-    if (/scary|dark|spicy|expensive|rushed|heavy|formal|technical|complex|salesy|pushy|cliche|cheesy/i.test(raw)) {
+    if (/scary|dark|spicy|expensive|rushed|heavy|formal|technical|complex|salesy|pushy|cliche|cheesy|idiom|flowery|purple|jargon|buzzword|emoji|bullet|moraliz|preach|fluff|hype/i.test(raw)) {
       add(raw);
     }
     if (avoids.length >= 4) break;
@@ -300,8 +321,33 @@ function detectMissingSlots(
   return missing;
 }
 
-function deriveCoreGoal(intent: UniversalIntent, cleanedText: string, locale: Locale): string | null {
+function extractTopic(rawText: string, intent: UniversalIntent): string | null {
+  if (intent === 'prose') {
+    const zh = rawText.match(
+      /(?:写一段(?:文字|话)?|写一篇(?:散文|随笔|短文)?|写个?日记)[，,、\s]*(?:写|描写|描绘|关于)?([^。！？；\n]{2,28})/,
+    );
+    if (zh?.[1]) return zh[1].replace(/^(?:一下|关于)\s*/, '').trim();
+    const zhSimple = rawText.match(/(?:描写|描绘|写)(.{2,24}(?:感觉|氛围|画面|场景|心情|体验|瞬间))/);
+    if (zhSimple?.[1]) return zhSimple[1].replace(/^(?:一下|关于)\s*/, '').trim();
+    const en = rawText.match(
+      /(?:write\s+(?:a\s+)?(?:[a-z]+\s+){0,2}(?:paragraph|passage|piece|vignette|essay|description)|describe)\s+(?:about|on|of|capturing|describing)?\s*([^.,;!?\n]{3,56})/i,
+    );
+    if (en?.[1]) return en[1].trim();
+  }
+  return null;
+}
+
+function deriveCoreGoal(
+  intent: UniversalIntent,
+  cleanedText: string,
+  topic: string | null,
+  locale: Locale,
+): string | null {
   const goalTitles: Record<UniversalIntent, Record<Locale, string>> = {
+    prose: {
+      zh: topic ? `写一段描写「${topic}」的自然段文字` : '写一段自然流畅的散文/场景文字',
+      en: topic ? `Write a prose paragraph capturing ${topic}` : 'Write a cohesive descriptive paragraph',
+    },
     story: { zh: '创作一篇短篇故事', en: 'Write a short story' },
     travel: { zh: '制定旅行行程规划', en: 'Create a travel itinerary' },
     learning: { zh: '制定可执行学习计划', en: 'Build a practical study plan' },
@@ -332,7 +378,8 @@ export function extractPromptSlots(
   locale: Locale,
 ): ExtractedSlots {
   const intent = detectUniversalIntent(rawText, scenario);
-  const lengthSpec = extractLengthSpec(rawText, locale);
+  const topic = extractTopic(rawText, intent);
+  const lengthSpec = extractLengthSpec(rawText, locale, intent);
   const tones: string[] = [];
   for (const item of TONE_MAP) {
     if (item.pattern.test(rawText)) {
@@ -343,10 +390,11 @@ export function extractPromptSlots(
   const avoids = extractAvoidClauses(rawText, locale);
   const missingSlots = detectMissingSlots(intent, rawText);
   const wantsHumanLike = AI_SOUNDING_REGEX.test(rawText);
-  const coreGoal = deriveCoreGoal(intent, cleanedText, locale);
+  const coreGoal = deriveCoreGoal(intent, cleanedText, topic, locale);
 
   return {
     intent,
+    topic,
     coreGoal,
     lengthSpec,
     tones: tones.slice(0, 3),

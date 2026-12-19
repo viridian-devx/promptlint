@@ -94,6 +94,28 @@ const INTENT_SPECS: Record<
     conciseTail: Record<Locale, string>;
   }
 > = {
+  prose: {
+    constraints: {
+      zh: [
+        '采用完整连贯的自然段（严禁拆成要点列表或小标题）',
+        '以具体生活细节与动作画面呈现氛围，避免空洞抒情与结尾升华',
+        '直接输出正文，省略“好的，以下是…”等开场白与收尾说明',
+      ],
+      en: [
+        'Write cohesive flowing prose paragraphs — no bullet points or headings',
+        'Anchor the mood in concrete everyday details rather than purple prose or moralizing',
+        'Output the prose directly — no intro preamble or closing remarks',
+      ],
+    },
+    format: {
+      zh: '直接输出 1 个连贯自然段正文，不加标题或项目符号。',
+      en: 'Output cohesive prose paragraph(s) directly — no title or bullets.',
+    },
+    conciseTail: {
+      zh: '自然段直出，禁开场白与列表。',
+      en: 'Prose only; no bullets or preamble.',
+    },
+  },
   story: {
     constraints: {
       zh: [
@@ -485,6 +507,7 @@ const INTENT_SPECS: Record<
 };
 
 const STRUCTURED_SLOT_INTENTS = new Set<UniversalIntent>([
+  'prose',
   'story',
   'travel',
   'learning',
@@ -522,8 +545,30 @@ function buildStructuredConcise(
   const cleanBrief = cleaned.replace(/[。！!.?？]+$/g, '').trim();
   const hasRealEntities =
     slots.intent !== 'story' &&
+    slots.intent !== 'prose' &&
     cleanBrief.length >= 4 &&
     cleanBrief.length <= 90;
+
+  if (slots.intent === 'prose') {
+    const shortGoal = slots.topic
+      ? locale === 'en'
+        ? `Write about ${slots.topic}`
+        : `写一段「${slots.topic}」`
+      : slots.coreGoal;
+    const compactLen = slots.lengthSpec?.replace(/[（(][^）)]*[）)]/g, '').trim();
+    const parts: string[] = [];
+    if (slots.tones.length > 0) parts.push(slots.tones.join(locale === 'en' ? ', ' : '、'));
+    if (compactLen) parts.push(compactLen);
+    const avoidShort =
+      slots.avoids.length > 0
+        ? locale === 'en'
+          ? `; avoid ${slots.avoids.slice(0, 2).map(shortenAvoidForConcise).join(', ')}`
+          : `；禁${slots.avoids.slice(0, 2).map(shortenAvoidForConcise).join('、')}`
+        : '';
+    return locale === 'en'
+      ? `${shortGoal}: ${parts.join(', ')}${avoidShort}. ${spec.conciseTail.en}`
+      : `${shortGoal}：${parts.join('，')}${avoidShort}。${spec.conciseTail.zh}`;
+  }
 
   if (locale === 'en') {
     const parts: string[] = [hasRealEntities ? `${slots.coreGoal}: ${cleanBrief}` : slots.coreGoal];
@@ -587,7 +632,7 @@ function buildStructuredStrict(
   ];
 
   const cleanBrief = cleaned.replace(/[。！!.?？]+$/g, '').trim();
-  const keepBrief = slots.intent !== 'story' && cleanBrief.length >= 4;
+  const keepBrief = slots.intent !== 'story' && slots.intent !== 'prose' && cleanBrief.length >= 4;
 
   if (locale === 'en') {
     if (useDecomposed) {

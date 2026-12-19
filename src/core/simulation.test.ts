@@ -405,6 +405,35 @@ describe('simulated real-world user inputs — crash safety & invariants', () =>
     expect(storyEn.optimized_strict).toContain('{{premise_or_character}}');
     expect(storyEn.optimized_strict).toContain('scary or dark');
   });
+
+  it('compiles descriptive prose prompts cleanly without turning them into bullet Q&As', () => {
+    const duskZh = runLocalDiagnosis(
+      '帮我写一段文字，写傍晚放学路上的感觉。不用写得很华丽，平平常常就好，写真实一点。长短随便，别太长，读着顺口就行，不要好多成语堆在一起。',
+      'general',
+      'zh',
+    );
+    expect(duskZh.score).toBeLessThanOrEqual(70);
+    expect(duskZh.optimized_concise).toContain('傍晚放学路上的感觉');
+    expect(duskZh.optimized_concise).toContain('150–300');
+    expect(duskZh.optimized_concise).not.toContain('编号要点');
+    expect(duskZh.optimized_strict).toContain('傍晚放学路上的感觉');
+    expect(duskZh.optimized_strict).toContain('华丽');
+    expect(duskZh.optimized_strict).toContain('成语');
+    expect(duskZh.optimized_strict).toContain('自然段');
+    expect(duskZh.optimized_strict).not.toContain('核心结论');
+    expect(duskZh.optimized_strict).not.toContain('编号要点');
+    expect(duskZh.optimized_strict).not.toContain('每条建议必须具体可执行');
+
+    const duskEn = runLocalDiagnosis(
+      'Write a short paragraph about walking home after school at dusk. Not overly flowery, plain and realistic, not too long, smooth flow, avoid idioms and purple prose.',
+      'general',
+      'en',
+    );
+    expect(duskEn.optimized_concise).toContain('walking home after school at dusk');
+    expect(duskEn.optimized_strict).toContain('flowing prose');
+    expect(duskEn.optimized_strict).toContain('idioms');
+    expect(duskEn.optimized_strict).not.toContain('Numbered points');
+  });
 });
 
 describe('fault-tolerant LLM JSON parser — real-world model quirks', () => {
