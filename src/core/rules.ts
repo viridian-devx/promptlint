@@ -1,4 +1,5 @@
 import { detectPromptLocale } from './i18n';
+import { extractPromptSlots } from './intent';
 import { maskProtectedSpans } from './mask';
 import type { IssueType, Locale, LocalHint, Scenario } from './types';
 
@@ -86,15 +87,71 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'fluff-filler-zh',
     type: 'redundant_fluff',
-    pattern: /众所周知|顺便问一下|顺便说一下|就是说|那个啥|我觉得应该|如果方便的话|没别的意思/g,
+    pattern: /就是想让(?:AI|ai|你|大模型)?(?:帮我)?|就是想问问|我想让(?:AI|ai|你)?(?:帮我)?|众所周知|顺便问一下|顺便说一下|就是说|那个啥|我觉得应该|如果方便的话|没别的意思|别的好像没啥了|没什么别的了|大概就这些|就先这样吧|嗯[，,。]|呃[，,。]|然后[，,]|(?<=[\u4e00-\u9fff])[哈啊嘛啦咯](?=[，,。！？!\s]|$)/g,
     label: { zh: '口语填充词', en: 'Conversational filler' },
     reason: {
-      zh: '口语过渡语没有有效约束信息，会分散指令焦点。',
+      zh: '口语过渡词与语气助词不提供有效信息，会稀释指令焦点。',
       en: 'Conversational hedging dilutes instruction focus.',
     },
     suggestion: {
-      zh: '删去口语垫词，用短句陈述核心要求。',
+      zh: '删去口语垫词与语气词，直接以动词陈述目标。',
       en: 'Delete filler transitions and keep crisp imperative statements.',
+    },
+  },
+  {
+    id: 'abdicate-zh',
+    type: 'vague_term',
+    pattern: /你看着(?:来|办|写|弄|安排|给|选|推荐)|随你便|你定就行|你自由发挥(?:吧)?|随便(?:写|弄|编|给|找|做|选|说|来|推荐|排个?)(?:一点|几个|一个|点)?(?:就行|吧)?|符合这个感觉(?:就行)?|差不多符合|别的随意|无所谓/g,
+    label: { zh: '放弃需求定义', en: 'Delegates all choices' },
+    reason: {
+      zh: '把核心决策全甩给模型，结果必然高度随机、平庸且不稳定。',
+      en: 'Handing all decisions to the model forces generic, unpredictable output.',
+    },
+    suggestion: {
+      zh: '至少锁定 2–3 个硬条件（主题/受众/数量/篇幅/偏好）。',
+      en: 'Lock at least 2–3 hard requirements (topic, reader, count, or bounds).',
+    },
+  },
+  {
+    id: 'vague-range-zh',
+    type: 'vague_term',
+    pattern: /几百个?字|几十个?字|几千个?字|几百块|几千块|几分钟|不用太长|不要太长|别太长|字数别太多|也不用写得特别?(?:好|厉害|复杂|专业|正式)|看着自然一点(?:就好)?|自然一点(?:就好)?|不要那种一看就是\s*(?:AI|ai)\s*写出来很生硬的话|一看就是\s*(?:AI|ai)|(?:AI|ai)\s*味/g,
+    label: { zh: '未量化范围/感觉', en: 'Unquantified range/vibe' },
+    reason: {
+      zh: '“几百字/自然一点/别太生硬”缺乏可校验判据，模型难以稳定执行。',
+      en: 'Ranges like “a few hundred words” or “natural” lack verifiable bounds.',
+    },
+    suggestion: {
+      zh: '量化为具体区间（如 300–500 字）并写出具体风格动作（如多用对话、禁套话）。',
+      en: 'Specify exact bounds (e.g., 300–500 words) and concrete style rules.',
+    },
+  },
+  {
+    id: 'abdicate-en',
+    type: 'vague_term',
+    pattern: /\b(?:i just want (?:ai|you) to|whatever (?:works|feels right)|up to you(?: really)?|you decide|just write something|that's about it|nothing else really|i guess|idk|not sure what else|good enough|sort of like that)\b/gi,
+    label: { zh: '英文放弃定义', en: 'Open-ended deferral' },
+    reason: {
+      zh: '未定义核心约束，模型只能产出平庸默认答案。',
+      en: 'Leaving key choices unspecified forces generic default outputs.',
+    },
+    suggestion: {
+      zh: '明确至少 2–3 项具体约束（题材、篇幅、受众或预算）。',
+      en: 'Replace with explicit requirements (premise, length cap, reader, or budget).',
+    },
+  },
+  {
+    id: 'vague-range-en',
+    type: 'vague_term',
+    pattern: /\b(?:a few hundred words|a few days|a couple of|not too (?:long|short|scary|dark|spicy|expensive|rushed|heavy|formal|technical|complex|fancy|robotic)|nothing too (?:scary|dark|crazy|formal|long)|sounds? natural|less robotic|doesn't sound like ai|human-like|casual vibe)\b/gi,
+    label: { zh: '未量化英文感觉', en: 'Vague vibe/range' },
+    reason: {
+      zh: '“not too X / a few hundred words”缺乏具体可校验上限。',
+      en: 'Negative vibes and loose ranges do not give the model concrete targets.',
+    },
+    suggestion: {
+      zh: '改为具体数值与正向风格描述。',
+      en: 'Replace with concrete counts and positive style instructions.',
     },
   },
 
@@ -160,7 +217,7 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'vague-approx-zh',
     type: 'vague_term',
-    pattern: /大概|差不多(?:就行)?|大致上?|随便说说|左右/g,
+    pattern: /大概|差不多(?:吧|就行)?|大致上?|随便说说(?:就行|吧)?|左右/g,
     label: { zh: '大概/差不多', en: 'Approximate scope' },
     reason: {
       zh: '范围与颗粒度未量化，结果稳定性差。',
@@ -412,10 +469,11 @@ const CONFLICT_PAIRS: ConflictPair[] = [
 ];
 
 const FORMAT_HINT_REGEX =
-  /(json|yaml|xml|csv|markdown|表格|table|列表|bullet|清单|分点|编号|标题|字以内|字左右|不超过\s*\d+\s*字|lines?|words?|sentences?|bullets?|行以内|段以内|格式[:：]|output[:：]|输出模板|schema|diff|代码块|max\s+\d+)/i;
+  /(json|yaml|xml|csv|markdown|表格|table|列表|bullet|清单|分点|编号|标题|\d+\s*(?:[-–~到至]\s*\d+)?\s*(?:个?字|词|句|条|点|lines?|words?|sentences?|bullets?)|字以内|字左右|不超过\s*\d+\s*字|行以内|段以内|格式[:：]|output[:：]|输出模板|schema|diff|代码块|max\s+\d+)/i;
 
+// Strict operational guardrails only — casual "不要太吓人" / "not too scary" must NOT count as strong guardrails!
 const CONSTRAINT_HINT_REGEX =
-  /(不要|禁止|不得|避免|严禁|勿|不确定|未知|无法确认|编造|幻觉|迎合|客套|开场白|do not|don't|never|avoid|no fluff|no preamble|hallucinat|uncertain|cite|only use|仅基于|严格依据|grounded|constraints?[:：]|约束[:：])/i;
+  /(严禁编造|禁止编造|不得编造|禁止伪造|严禁伪造|不要编造|不确定|未知|无法确认|幻觉|迎合|客套|开场白|仅基于|严格依据|禁止重构|禁止泄露|防注入|未提及|do not fabricate|never fabricate|never invent|don't guess|do not guess|no fluff|no preamble|hallucinat|uncertain|cite provided|only use|grounded|untrusted data|minimal diff|constraints?[:：]|约束[:：]|安全[:：])/i;
 
 const AUDIENCE_HINT_REGEX =
   /(面向|读者|受众|发给客户|给老板|给工程师|给团队|beginner|developer|engineer|executive|customer|client|reader|audience|b2b|b2c)/i;
@@ -705,6 +763,26 @@ export function runLocalLint(
         end,
       });
       break;
+    }
+  }
+
+  // 9. Universal missing core task slots (e.g., story without premise, travel without budget/destination)
+  if (text.length >= 8) {
+    const slots = extractPromptSlots(scanText, scanText, scenario, promptLocale);
+    for (let idx = 0; idx < slots.missingSlots.length; idx++) {
+      const slot = slots.missingSlots[idx];
+      hints.push({
+        id: `missing-slot-${slots.intent}-${idx}`,
+        ruleId: `missing-slot-${slots.intent}-${idx}`,
+        type: 'missing_constraint',
+        label: slot.label[promptLocale],
+        quote: null,
+        reason: slot.reason[promptLocale],
+        suggestion:
+          promptLocale === 'en'
+            ? `Add placeholder ${slot.placeholder.en}`
+            : `补充关键要素 ${slot.placeholder.zh}`,
+      });
     }
   }
 

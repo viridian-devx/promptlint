@@ -175,6 +175,8 @@ const DELETE_RULE_IDS = new Set([
   'fluff-think-hard-zh',
   'fluff-polite-zh',
   'fluff-filler-zh',
+  'abdicate-zh',
+  'abdicate-en',
   'persona-en',
   'fluff-en',
   'polite-en',
@@ -242,6 +244,20 @@ const VAGUE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/颠覆性|史无前例|完美证明|毫无疑问/g, '实验结果表明'],
   [/\b(?:revolutionary|groundbreaking|proves beyond doubt|miraculous)\b/gi, 'indicates within this scope'],
   [/\bobviously|everyone knows\b/gi, 'prior evidence suggests'],
+  [/几百个?字/g, '300–500 字'],
+  [/几十个?字/g, '50–100 字'],
+  [/几千个?字/g, '1500–2500 字'],
+  [/几百块/g, '{{预算上限}}'],
+  [/几千块/g, '{{预算上限}}'],
+  [/几分钟/g, '≤ 15 分钟'],
+  [/不用太长|不要太长|别太长|字数别太多/g, '严控篇幅（≤ 400 字）'],
+  [/也不用写得特别?(?:好|厉害|复杂|专业|正式)/g, '语言平实克制'],
+  [/看着自然一点(?:就好)?|自然一点(?:就好)?/g, '行文自然流畅、多用具体细节'],
+  [/不要那种一看就是\s*(?:AI|ai)\s*写出来很生硬的话|一看就是\s*(?:AI|ai)|(?:AI|ai)\s*味/g, '禁用常见 AI 套话与生硬转折'],
+  [/\ba few hundred words\b/gi, '300–500 words'],
+  [/\ba few days\b/gi, '{{exact_days}} days'],
+  [/\bnot too long\b/gi, 'under 350 words'],
+  [/\bsounds? natural|less robotic|doesn't sound like ai|human-like\b/gi, 'use concrete details and natural phrasing, avoiding AI clichés'],
 ];
 
 export function tidyPunctuation(text: string): string {
@@ -308,6 +324,7 @@ export function getFixLabel(
   if (ruleId === 'missing-format-global') return locale === 'en' ? 'Add format' : '补全格式';
   if (ruleId === 'missing-constraint-global') return locale === 'en' ? 'Add guardrails' : '补全约束';
   if (ruleId === 'missing-audience-global') return locale === 'en' ? 'Add reader' : '补全受众';
+  if (ruleId?.startsWith('missing-slot-')) return locale === 'en' ? 'Add slot' : '补全要素';
   if (ruleId === 'agent-safety-global') return locale === 'en' ? 'Add safety' : '补全安全规则';
   if (ruleId === 'academic-cite-global') return locale === 'en' ? 'Add cite rule' : '补全引用约束';
   if (ruleId === 'academic-hype') return locale === 'en' ? 'Neutralize' : '去绝对化';
@@ -338,6 +355,11 @@ export function applyHintFix(
         ? 'Audience: {{target_reader}}'
         : '目标读者：{{目标读者}}';
     return appendUniqueLine(input, line);
+  }
+  if (ruleId.startsWith('missing-slot-')) {
+    const hintObj = runLocalLint(input, scenario, uiLocale).find((h) => h.ruleId === ruleId);
+    if (hintObj) return appendUniqueLine(input, hintObj.suggestion.replace(/^Add placeholder |^补充关键要素 /, promptLocale === 'en' ? 'Detail: ' : '补充要素：'));
+    return input;
   }
   if (ruleId === 'agent-safety-global') {
     return appendUniqueLine(input, SCENARIO_CONSTRAINT_PATCH.agent[promptLocale]);
@@ -523,6 +545,14 @@ export function fixAllHints(
           ? 'Audience: {{target_reader}}'
           : '目标读者：{{目标读者}}',
       );
+      seenGlobal.add(hint.ruleId);
+      appliedCount++;
+    } else if (hint.ruleId.startsWith('missing-slot-')) {
+      const slotLine = hint.suggestion.replace(
+        /^Add placeholder |^补充关键要素 /,
+        promptLocale === 'en' ? 'Detail: ' : '补充要素：',
+      );
+      current = appendUniqueLine(current, slotLine);
       seenGlobal.add(hint.ruleId);
       appliedCount++;
     } else if (hint.ruleId === 'agent-safety-global') {

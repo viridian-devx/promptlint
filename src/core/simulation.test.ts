@@ -360,6 +360,51 @@ describe('simulated real-world user inputs — crash safety & invariants', () =>
     expect(acadFixed.text).toContain('[citation needed]');
     expect(acadFixed.text).not.toMatch(/groundbreaking/i);
   });
+
+  it('scores colloquial beginner prompts harshly and preserves concrete entities across 12 everyday intents', () => {
+    const storyZh = runLocalDiagnosis(
+      '就是想让AI帮我写个小故事哈，随便写一点就行，风格不要太吓人，轻松一点。然后字数不用太长，几百个字差不多吧。嗯，也不用写得特别厉害，看着自然一点就好，不要那种一看就是AI写出来很生硬的话。别的好像没啥了，你看着来，差不多符合这个感觉就行。',
+      'general',
+      'zh',
+    );
+    expect(storyZh.score).toBeLessThanOrEqual(30);
+    expect(storyZh.optimized_concise).toContain('300–500');
+    expect(storyZh.optimized_concise).not.toContain('编号要点');
+    expect(storyZh.optimized_strict).toContain('{{题材/主角/场景}}');
+    expect(storyZh.optimized_strict).toContain('恐怖惊悚情节');
+    expect(storyZh.optimized_strict).toContain('AI 套话');
+    expect(storyZh.optimized_strict).not.toContain('核心结论');
+
+    const cases: Array<[string, Locale, string]> = [
+      ['打算下个月去日本玩几天，随便推荐几个地方吧，别太累，钱也别花太多，嗯就这样你看着安排', 'zh', '日本'],
+      ['想学 Python 哈，平时上班没什么时间，随便帮我排个计划吧，别太难，大概几个月学会差不多', 'zh', 'Python'],
+      ['冰箱里就剩点土豆鸡蛋什么的，随便教我做个简单的菜吧，别太辣，几分钟搞定就行', 'zh', '土豆鸡蛋'],
+      ['朋友过生日不知道送啥好，他平时喜欢打游戏什么的，预算几百块差不多吧，你看着推荐几个', 'zh', '打游戏'],
+      ['帮我写个小红书文案，卖咖啡的，别太像广告，看着真实一点，字数别太多', 'zh', '咖啡'],
+      ['明天要去面试产品经理了有点紧张，随便给我出点题目吧，别太偏，差不多可能会问到的就行', 'zh', '产品经理'],
+      ["Plan a chill trip to Europe for a few days, not too expensive, nothing too rushed, up to you really, that's about it.", 'en', 'Europe'],
+      ['Idk what to cook tonight, got some chicken and stuff, make it easy and fast, not too spicy, whatever works.', 'en', 'chicken'],
+      ['Need help picking a laptop for college, not too heavy or expensive, just something good enough, you decide.', 'en', 'laptop'],
+    ];
+
+    for (const [text, locale, entity] of cases) {
+      const diag = runLocalDiagnosis(text, 'general', locale);
+      expect(diag.score, `beginner score for ${entity}`).toBeLessThanOrEqual(65);
+      expect(diag.optimized_concise, `concise keeps ${entity}`).toContain(entity);
+      expect(diag.optimized_strict, `strict keeps ${entity}`).toContain(entity);
+      expect(diag.optimized_strict).not.toContain('Avoid: 太多');
+    }
+
+    const storyEn = runLocalDiagnosis(
+      "I just want AI to write a short story, nothing too scary or dark, kind of chill and funny, maybe a few hundred words or so, don't make it sound robotic like AI, whatever feels right!",
+      'general',
+      'en',
+    );
+    expect(storyEn.score).toBeLessThanOrEqual(30);
+    expect(storyEn.optimized_concise).not.toContain('((');
+    expect(storyEn.optimized_strict).toContain('{{premise_or_character}}');
+    expect(storyEn.optimized_strict).toContain('scary or dark');
+  });
 });
 
 describe('fault-tolerant LLM JSON parser — real-world model quirks', () => {
