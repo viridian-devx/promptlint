@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -129,6 +129,10 @@ export function InspectorPanel({
   const [diffGranularity, setDiffGranularity] = useState<DiffGranularity>(
     locale === 'en' ? 'word' : 'char',
   );
+
+  useEffect(() => {
+    setDiffGranularity(locale === 'en' ? 'word' : 'char');
+  }, [locale]);
   const [diffLayout, setDiffLayout] = useState<DiffLayout>('unified');
   const [copiedKey, setCopiedKey] = useState<'main' | 'md' | null>(null);
 
