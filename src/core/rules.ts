@@ -1,4 +1,5 @@
 import { detectPromptLocale } from './i18n';
+import { maskProtectedSpans } from './mask';
 import type { IssueType, Locale, LocalHint, Scenario } from './types';
 
 interface RegexRule {
@@ -15,7 +16,7 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'persona-years-zh',
     type: 'redundant_fluff',
-    pattern: /你是一个(?:拥有)?\s*\d+\s*年(?:以上)?经验的[^，。；\n]{0,18}|拥有\s*\d+\s*年(?:以上)?(?:实战|工作|行业)?经验的[^，。；\n]{0,14}/g,
+    pattern: /(?:请你?扮演一位?|作为一名)?(?:你是一个)?(?:拥有)?\s*\d+\s*年(?:以上)?(?:实战|工作|行业)?经验的[^，。；\n]{0,18}/g,
     label: { zh: '冗余年限人设', en: 'Fake years persona' },
     reason: {
       zh: '虚构从业年限不增加信息密度，纯消耗上下文。',
@@ -43,7 +44,7 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'persona-senior-zh',
     type: 'redundant_fluff',
-    pattern: /请你?扮演一位?(?:资深的|顶级的|专业的|经验丰富的)?[^，。；\n]{0,14}(?:专家|工程师|顾问|导师|分析师|大师|作家|架构师)|作为一名(?:资深的|顶级的|专业的)?[^，。；\n]{0,14}(?:专家|工程师|顾问|分析师|作家|架构师)/g,
+    pattern: /请你?扮演一位?(?:资深的|顶级的|专业的|经验丰富的|世界顶级的)?[^，。；\n]{0,18}(?:专家|工程师|顾问|导师|分析师|大师|作家|架构师)|作为一名(?:资深的|顶级的|专业的)?[^，。；\n]{0,14}(?:专家|工程师|顾问|分析师|作家|架构师)/g,
     label: { zh: '冗余角色扮演', en: 'Boilerplate persona' },
     reason: {
       zh: '泛化角色开场白收益极低，反而容易诱发模型输出套话。',
@@ -57,7 +58,7 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'fluff-think-hard-zh',
     type: 'redundant_fluff',
-    pattern: /请你?(?:认真|仔细|深入|好好)思考|请你?深呼吸|深呼吸一下|一步一步(?:地)?思考|慢慢想|加油|这对我(?:非常|特别|真的)重要|拜托了?|帮大忙了?|感激不尽/g,
+    pattern: /请你?(?:认真|仔细|深入|好好)思考(?:一下)?|请你?深呼吸|深呼吸一下|一步一步(?:地)?思考|慢慢想|加油|这对我(?:非常|特别|真的)重要|拜托了?|帮大忙了?|感激不尽/g,
     label: { zh: '无效情绪/口令', en: 'Pep-talk filler' },
     reason: {
       zh: '情绪激励或空泛思考口令无法替代清晰的推理步骤。',
@@ -101,7 +102,7 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'persona-en',
     type: 'redundant_fluff',
-    pattern: /(?:you are|act as) (?:a|an) (?:world[- ]class|senior|expert|seasoned|top[- ]tier|experienced|master)[^.,;\n]{0,80}(?=[.,;\n]|$)|with \d+\+?\s*years? of (?:hands-on |industry )?experience\b/gi,
+    pattern: /(?:(?:you are|act as) (?:a|an)|\bas (?:a|an)) (?:world[- ]class|senior|expert|seasoned|top[- ]tier|experienced|master)[^.,;\n]{0,80}(?=[.,;\n]|$)|with \d+\+?\s*years? of (?:hands-on |industry )?experience\b/gi,
     label: { zh: '冗余英文人设', en: 'Inflated persona' },
     reason: {
       zh: '虚构头衔或年限不增加上下文密度。',
@@ -115,7 +116,7 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'fluff-en',
     type: 'redundant_fluff',
-    pattern: /take a deep breath|think (?:very carefully|hard|step[- ]by[- ]step)|this is (?:very|extremely|super|really) important(?: to me)?|please do your (?:very )?best|my (?:job|career) depends on this/gi,
+    pattern: /take a deep breath|think (?:very carefully|hard|step[- ]by[- ]step)|(?:because\s+)?this is (?:very|extremely|super|really) important(?: to me)?|please do your (?:very )?best|(?:because\s+)?my (?:job|career) depends on this/gi,
     label: { zh: '无效激励口令', en: 'Pep-talk filler' },
     reason: {
       zh: '泛化情绪口令无法替代显式校验步骤。',
@@ -173,7 +174,7 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'vague-detail-zh',
     type: 'vague_term',
-    pattern: /详细一点|详尽一点|尽可能全面|不要遗漏任何细节|深入浅出|全面(?:分析|介绍|讲解)|越详细越好|丰富一点/g,
+    pattern: /详细一点|详尽一点|尽可能全面|不要遗漏任何细节|深入浅出|全面(?:分析|介绍|讲解)?|越详细越好|丰富一点/g,
     label: { zh: '详细/全面', en: 'Unbounded depth' },
     reason: {
       zh: '无界要求“详细/全面”极易诱发模型灌水扩写。',
@@ -457,12 +458,20 @@ const SCENARIO_CONSTRAINT_SUGGESTION: Record<Scenario, Record<Locale, string>> =
   },
 };
 
-/**
- * Masks fenced code blocks (```...```) with equal-length spaces so regex lint rules
- * never flag keywords inside user code samples while keeping character offsets exact.
- */
-function maskCodeBlocks(raw: string): string {
-  return raw.replace(/```[\s\S]*?```/g, (block) => block.replace(/[^\n]/g, ' '));
+const NEGATION_BEFORE_REGEX =
+  /(?:don't|do not|never|avoid|without|no|not(?: too)?|instead of|stop being|不要|禁止|避免|严禁|勿|别|不用|而非|无需|不希望|不必)\s*(?:be |use |add |being |write |过于|太)?$/i;
+
+function findUnnegatedMatch(text: string, regex: RegExp): RegExpExecArray | null {
+  const flags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`;
+  const globalRe = new RegExp(regex.source, flags);
+  let match: RegExpExecArray | null;
+  while ((match = globalRe.exec(text)) !== null) {
+    const prefix = text.slice(Math.max(0, match.index - 22), match.index);
+    if (!NEGATION_BEFORE_REGEX.test(prefix)) {
+      return match;
+    }
+  }
+  return null;
 }
 
 /**
@@ -477,14 +486,14 @@ export function runLocalLint(
   if (!text) return [];
 
   const promptLocale = detectPromptLocale(text, uiLocale);
-  const scanText = maskCodeBlocks(text);
+  const scanText = maskProtectedSpans(text);
   const hints: LocalHint[] = [];
   const usedRanges: Array<[number, number]> = [];
 
   const overlaps = (start: number, end: number) =>
     usedRanges.some(([s, e]) => start < e && end > s);
 
-  // 1. Phrase / Regex matches (using masked copy to skip code blocks)
+  // 1. Phrase / Regex matches (using masked copy to skip code/URLs/quotes/placeholders)
   for (const rule of PHRASE_RULES) {
     rule.pattern.lastIndex = 0;
     let match: RegExpExecArray | null;
@@ -512,7 +521,7 @@ export function runLocalLint(
     }
   }
 
-  // 2. Logical conflict detection (6 bilingual pairs, skipped once explicitly resolved)
+  // 2. Logical conflict detection (6 bilingual pairs, negation-aware & skipped once resolved)
   const resolvedMarkers: Record<string, RegExp> = {
     'conflict-length': /优先级约定[:：]|priority rule:/i,
     'conflict-tone': /语气策略[:：]|tone rule:/i,
@@ -523,8 +532,8 @@ export function runLocalLint(
   };
   for (const pair of CONFLICT_PAIRS) {
     if (resolvedMarkers[pair.id]?.test(scanText)) continue;
-    const matchA = scanText.match(pair.a);
-    const matchB = scanText.match(pair.b);
+    const matchA = findUnnegatedMatch(scanText, pair.a);
+    const matchB = findUnnegatedMatch(scanText, pair.b);
     if (matchA && matchB) {
       hints.push({
         id: pair.id,
@@ -631,7 +640,7 @@ export function computeLocalScore(input: string, hints: LocalHint[]): number {
     score -= penalties[h.type];
   }
 
-  const scanText = maskCodeBlocks(text);
+  const scanText = maskProtectedSpans(text);
   if (FORMAT_HINT_REGEX.test(scanText)) score += 3;
   if (CONSTRAINT_HINT_REGEX.test(scanText)) score += 3;
   if (text.includes('\n')) score += 2;

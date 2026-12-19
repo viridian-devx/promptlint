@@ -116,12 +116,18 @@ export function requiresApiKey(config: ApiConfig): boolean {
  * 3. Removes trailing commas before `}` or `]` outside string literals
  */
 export function extractJsonObject(raw: string): string {
-  let text = raw.replace(/^\uFEFF/, '').trim();
+  let text = raw
+    .replace(/^\uFEFF/, '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
+    .trim();
 
-  // Strip fenced code block if present
-  const fenceMatch = text.match(/```(?:json|JSON)?\s*([\s\S]*?)```/);
-  if (fenceMatch && fenceMatch[1].trim().startsWith('{')) {
-    text = fenceMatch[1].trim();
+  // Strip fenced code block (closed or unclosed trailing fence)
+  const closedFence = text.match(/```(?:json|JSON)?\s*([\s\S]*?)```/);
+  if (closedFence && closedFence[1].trim().startsWith('{')) {
+    text = closedFence[1].trim();
+  } else {
+    text = text.replace(/^```(?:json|JSON)?\s*/, '').trim();
   }
 
   // Locate first balanced top-level object
@@ -235,7 +241,11 @@ export function parseDiagnosisJson(raw: string): DiagnosisResult {
   }
 
   const record = parsed as Record<string, unknown>;
-  const rawScore = Number(record.score);
+  let rawScore = Number(record.score);
+  if (!Number.isFinite(rawScore) && typeof record.score === 'string') {
+    const scoreMatch = record.score.match(/(-?\d+(?:\.\d+)?)/);
+    if (scoreMatch) rawScore = Number(scoreMatch[1]);
+  }
   if (!Number.isFinite(rawScore)) {
     throw new Error(`返回 JSON 缺少有效 numeric score 字段。原始片段：${previewSnippet(raw)}`);
   }

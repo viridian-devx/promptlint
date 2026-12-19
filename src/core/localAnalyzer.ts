@@ -1,5 +1,6 @@
 import { tidyPunctuation } from './fixer';
 import { detectPromptLocale } from './i18n';
+import { maskProtectedSpans } from './mask';
 import { computeLocalScore, runLocalLint } from './rules';
 import { extractPlaceholders } from './tokens';
 import type { DiagnosisResult, Locale, PromptIssue, Scenario } from './types';
@@ -82,26 +83,46 @@ const FLUFF_STRIP_PATTERNS: RegExp[] = [
 ];
 
 function stripNoisePreserveCode(raw: string, locale: Locale): string {
-  // Temporarily pull fenced code blocks out so we never mutate code inside them
-  const codeBlocks: string[] = [];
-  let text = raw.replace(/```[\s\S]*?```/g, (block) => {
-    const token = `__CODE_BLOCK_${codeBlocks.length}__`;
-    codeBlocks.push(block);
-    return token;
-  });
-
+  // Identify protected spans (code blocks, inline code, URLs, placeholders, quoted literals)
+  // and only strip fluff outside those protected spans.
+  const masked = maskProtectedSpans(raw);
+  const ranges: Array<[number, number]> = [];
   for (const pattern of FLUFF_STRIP_PATTERNS) {
-    text = text.replace(pattern, '');
+    pattern.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = pattern.exec(masked)) !== null) {
+      if (m[0].length === 0) break;
+      ranges.push([m.index, m.index + m[0].length]);
+    }
   }
+
+  // Merge overlapping deletion ranges and splice from right to left
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const [s, e] of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && s <= last[1]) {
+      last[1] = Math.max(last[1], e);
+    } else {
+      merged.push([s, e]);
+    }
+  }
+
+  let text = raw;
+  for (let i = merged.length - 1; i >= 0; i--) {
+    const [s, e] = merged[i];
+    text = `${text.slice(0, s)}${text.slice(e)}`;
+  }
+
   text = tidyPunctuation(text);
+  const strippedCore = text.replace(/[，。！？.,!?;:：\s()（）]/g, '');
+  if (strippedCore.length < 2) {
+    return locale === 'en' ? '[describe your actual goal]' : '[请补充核心目标]';
+  }
   if (locale === 'en' && /^[a-z]/.test(text)) {
     text = `${text[0].toUpperCase()}${text.slice(1)}`;
   }
-
-  codeBlocks.forEach((block, i) => {
-    text = text.replace(`__CODE_BLOCK_${i}__`, block);
-  });
-  return text || raw.trim();
+  return text;
 }
 
 const INTENT_CONCISE_TAILS: Record<Locale, Record<IntentKind, string>> = {

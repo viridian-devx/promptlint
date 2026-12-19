@@ -146,8 +146,8 @@ const DELETE_RULE_IDS = new Set([
 
 const CONFLICT_PATCH: Record<string, Record<Locale, string>> = {
   'conflict-length': {
-    zh: '优先级约定：先用 1 句给核心结论，再附必要完整代码/细节；不要逐行啰嗦解释。',
-    en: 'Priority rule: Start with a 1-line summary, then provide the minimal complete solution without verbose prose.',
+    zh: '优先级约定：先用 1 句给核心结论，再附必要完整要点；不要逐行啰嗦展开。',
+    en: 'Priority rule: Start with a 1-line summary, then provide the minimal complete answer without verbose prose.',
   },
   'conflict-tone': {
     zh: '语气策略：措辞礼貌客观无指责，但明确写出事实、截止日期与下一步处理节点。',
@@ -176,6 +176,7 @@ const VAGUE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/尽量|尽可能/g, ''],
   [/尽可能全面|越详细越好/g, '覆盖核心维度（3–5 点）'],
   [/详细一点|详尽一点|丰富一点/g, '分点说明关键依据'],
+  [/全面(?:分析|介绍|讲解)?/g, '覆盖核心维度'],
   [/不要遗漏任何细节/g, '聚焦关键要点'],
   [/差不多(?:就行)?/g, ''],
   [/大概|大致上?|随便说说/g, '按核心要点'],
@@ -206,14 +207,21 @@ const VAGUE_REPLACEMENTS: Array<[RegExp, string]> = [
 
 export function tidyPunctuation(text: string): string {
   return text
+    .replace(/\u200b|\u200c|\u200d|\ufeff/g, '')
+    .replace(/\r\n?/g, '\n')
     .replace(/[，,、]{2,}/g, '，')
     .replace(/([：:])\s*[，,、]+/g, '$1')
-    .replace(/^[，,、。.;:!?\s]+/, '')
+    .replace(/^[，,、。.;:!?！？；：\s]+/, '')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([,.;:!?])/g, '$1')
     .replace(/([,.;:!?]){2,}/g, '$1')
+    .replace(/\band\s*([,.!?])/gi, '$1')
     .replace(/[，,]\s*([。！？；])/g, '$1')
     .replace(/[，,]\s*(\n|$)/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^(?:请你?扮演一位?|作为一名|你是一个|act as (?:a|an)|you are (?:a|an))[，,。.!?\s！？]*$/gim, '')
+    .replace(/^(?:and|but|or|so|please|also|then|for me|with this|和|与|并且|而且|但是|然后|帮我)[，,。.!?;:：\s！？]*$/gim, '')
+    .replace(/^\s*[！!？?。.,;；，、]+\s*$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -378,48 +386,61 @@ export function fixAllHints(
   const promptLocale = detectPromptLocale(current, uiLocale);
   let appliedCount = 0;
 
-  // 1. Apply span-based edits from right to left so offsets stay valid
-  const initialHints = runLocalLint(current, scenario, uiLocale);
-  const spanHints = initialHints
-    .filter((h) => typeof h.start === 'number' && typeof h.end === 'number')
-    .sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
-
+  // 1. Converging span-based passes (up to 3) so 3rd+ occurrences of the same rule get cleaned cleanly
   const usedReplacements = new Set<string>();
+  for (let pass = 0; pass < 3; pass++) {
+    const passHints = runLocalLint(current, scenario, uiLocale);
+    const spanHints = passHints
+      .filter((h) => typeof h.start === 'number' && typeof h.end === 'number')
+      .sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
+    if (spanHints.length === 0) break;
 
-  for (const hint of spanHints) {
-    const start = hint.start!;
-    const end = hint.end!;
-    const originalSlice = current.slice(start, end);
-    let replacement = DELETE_RULE_IDS.has(hint.ruleId)
-      ? ''
-      : hint.type === 'vague_term'
-        ? replaceVaguePhrase(originalSlice)
-        : originalSlice;
+    let passChanged = false;
+    for (const hint of spanHints) {
+      const start = hint.start!;
+      const end = hint.end!;
+      const originalSlice = current.slice(start, end);
+      let replacement = DELETE_RULE_IDS.has(hint.ruleId)
+        ? ''
+        : hint.type === 'vague_term'
+          ? replaceVaguePhrase(originalSlice)
+          : originalSlice;
 
-    if (replacement && usedReplacements.has(replacement)) {
-      replacement = '';
-    } else if (replacement) {
-      usedReplacements.add(replacement);
-      const afterChar = current[end] ?? '';
-      if (
-        promptLocale === 'zh' &&
-        afterChar &&
-        !/[\s，,。！？；：、)）\]】]/.test(afterChar) &&
-        !/[，,。！？；：、]$/.test(replacement) &&
-        replacement.length >= 6 &&
-        /分点|覆盖核心/.test(replacement)
-      ) {
-        replacement = `${replacement}，`;
+      if (replacement && usedReplacements.has(replacement)) {
+        replacement = '';
+      } else if (replacement) {
+        usedReplacements.add(replacement);
+        const afterChar = current[end] ?? '';
+        if (
+          promptLocale === 'zh' &&
+          afterChar &&
+          !/[\s，,。！？；：、)）\]】]/.test(afterChar) &&
+          !/[，,。！？；：、]$/.test(replacement) &&
+          replacement.length >= 4 &&
+          /分点|覆盖核心/.test(replacement)
+        ) {
+          replacement = `${replacement}，`;
+        }
+      }
+
+      if (replacement !== originalSlice) {
+        current = `${current.slice(0, start)}${replacement}${current.slice(end)}`;
+        appliedCount++;
+        passChanged = true;
       }
     }
-
-    if (replacement !== originalSlice) {
-      current = `${current.slice(0, start)}${replacement}${current.slice(end)}`;
-      appliedCount++;
-    }
+    current = tidyPunctuation(current);
+    if (!passChanged) break;
   }
-
-  current = tidyPunctuation(current);
+  // If stripping fluff left no real task behind, insert a clear placeholder stub
+  const strippedCore = current.replace(/[，。！？.,!?;:：\s()（）]/g, '');
+  if (strippedCore.length < 2) {
+    current =
+      promptLocale === 'en'
+        ? 'Task: [describe your actual goal here]'
+        : '任务：[请补充你的核心目标]';
+    appliedCount++;
+  }
   // Capitalize first Latin letter cleanly for English prompts
   if (promptLocale === 'en' && /^[a-z]/.test(current)) {
     current = `${current[0].toUpperCase()}${current.slice(1)}`;
