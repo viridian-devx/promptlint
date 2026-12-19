@@ -6,14 +6,17 @@ import {
   FlaskConical,
   ShieldCheck,
   Sparkles,
+  Wand2,
   Zap,
 } from 'lucide-react';
+import { canFixIssue, getFixLabel } from '../core/fixer';
 import {
   ISSUE_TYPE_META,
   type AnalysisSource,
   type AnalysisUsage,
   type DiagnosisResult,
   type IssueType,
+  type PromptIssue,
 } from '../core/types';
 
 interface DiagnosisPanelProps {
@@ -23,6 +26,9 @@ interface DiagnosisPanelProps {
   usage?: AnalysisUsage;
   isLoading: boolean;
   onQuoteHover: (quote: string | null) => void;
+  onFixIssue: (issue: PromptIssue) => void;
+  onFixAll: () => void;
+  fixableCount: number;
 }
 
 const SOURCE_BADGE: Record<
@@ -104,6 +110,9 @@ export function DiagnosisPanel({
   usage,
   isLoading,
   onQuoteHover,
+  onFixIssue,
+  onFixAll,
+  fixableCount,
 }: DiagnosisPanelProps) {
   const [filterType, setFilterType] = useState<'all' | IssueType>('all');
 
@@ -198,41 +207,54 @@ export function DiagnosisPanel({
         </div>
       </div>
 
-      {/* Filter pills */}
-      <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-line-subtle pt-3">
-        <button
-          type="button"
-          onClick={() => setFilterType('all')}
-          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
-            effectiveFilter === 'all'
-              ? 'border-line-strong bg-surface-3 text-ink-primary'
-              : 'border-transparent bg-surface-2/60 text-ink-muted hover:text-ink-primary'
-          }`}
-        >
-          全部
-          <span className="font-mono text-[10px] opacity-75">{result.issues.length}</span>
-        </button>
+      {/* Filter pills + Fix All */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle pt-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setFilterType('all')}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+              effectiveFilter === 'all'
+                ? 'border-line-strong bg-surface-3 text-ink-primary'
+                : 'border-transparent bg-surface-2/60 text-ink-muted hover:text-ink-primary'
+            }`}
+          >
+            全部
+            <span className="font-mono text-[10px] opacity-75">{result.issues.length}</span>
+          </button>
 
-        {(Object.keys(typeCounts) as IssueType[]).map((type) => {
-          const meta = ISSUE_TYPE_META[type];
-          const active = effectiveFilter === type;
-          return (
-            <button
-              key={type}
-              type="button"
-              onClick={() => setFilterType(active ? 'all' : type)}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
-                active
-                  ? meta.badgeClass
-                  : 'border-transparent bg-surface-2/60 text-ink-muted hover:text-ink-primary'
-              }`}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
-              {meta.label}
-              <span className="font-mono text-[10px] opacity-75">{typeCounts[type]}</span>
-            </button>
-          );
-        })}
+          {(Object.keys(typeCounts) as IssueType[]).map((type) => {
+            const meta = ISSUE_TYPE_META[type];
+            const active = effectiveFilter === type;
+            return (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setFilterType(active ? 'all' : type)}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                  active
+                    ? meta.badgeClass
+                    : 'border-transparent bg-surface-2/60 text-ink-muted hover:text-ink-primary'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
+                {meta.label}
+                <span className="font-mono text-[10px] opacity-75">{typeCounts[type]}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {fixableCount > 0 && (
+          <button
+            type="button"
+            onClick={onFixAll}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+          >
+            <Wand2 className="h-3 w-3" />
+            一键修复全部 ({fixableCount})
+          </button>
+        )}
       </div>
 
       {/* Issue cards */}
@@ -245,6 +267,15 @@ export function DiagnosisPanel({
         ) : (
           displayIssues.map((issue, idx) => {
             const meta = ISSUE_TYPE_META[issue.type];
+            const fixable = canFixIssue(issue);
+            const fixLabel =
+              getFixLabel(issue.ruleId, issue.type) ??
+              (issue.type === 'missing_format'
+                ? '补全格式'
+                : issue.type === 'missing_constraint'
+                  ? '补全约束'
+                  : '应用修复');
+
             return (
               <article
                 key={`${issue.type}-${idx}`}
@@ -252,20 +283,33 @@ export function DiagnosisPanel({
                 onMouseLeave={() => onQuoteHover(null)}
                 className={`rounded-lg border border-line-subtle border-l-[3px] bg-surface-2/50 p-3 transition hover:border-line-strong hover:bg-surface-2 ${meta.borderClass}`}
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
-                  >
-                    {meta.label}
-                  </span>
-                  {issue.quote ? (
-                    <code className="max-w-full truncate rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[11px] text-ink-primary">
-                      “{issue.quote}”
-                    </code>
-                  ) : (
-                    <span className="font-mono text-[10px] text-ink-muted">
-                      [全局缺失]
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
+                    >
+                      {meta.label}
                     </span>
+                    {issue.quote ? (
+                      <code className="max-w-full truncate rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[11px] text-ink-primary">
+                        “{issue.quote}”
+                      </code>
+                    ) : (
+                      <span className="font-mono text-[10px] text-ink-muted">
+                        [全局缺失]
+                      </span>
+                    )}
+                  </div>
+
+                  {fixable && (
+                    <button
+                      type="button"
+                      onClick={() => onFixIssue(issue)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-line-strong bg-surface-1 px-2 py-0.5 text-[10px] font-medium text-ink-primary transition hover:border-emerald-500/45 hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300"
+                    >
+                      <Wand2 className="h-2.5 w-2.5" />
+                      {fixLabel}
+                    </button>
                   )}
                 </div>
                 <p className="mt-1.5 text-xs font-medium text-ink-primary leading-relaxed">

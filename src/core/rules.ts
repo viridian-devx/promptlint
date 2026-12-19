@@ -120,7 +120,7 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'vague-polish-zh',
     type: 'vague_term',
-    pattern: /帮我润色|优化一下|改好一点|完善一下|提升一下/g,
+    pattern: /帮我润色(?:一下)?|优化一下|改好一点|完善一下|提升一下/g,
     label: '帮我润色/优化',
     reason: '未说明保留什么、删除什么以及衡量优化的标准。',
     suggestion: '指定目标（如“压缩 30%、消除病句、保留技术术语原貌”）。',
@@ -224,6 +224,7 @@ export function runLocalLint(input: string, scenario: Scenario = 'general'): Loc
       usedRanges.push([start, end]);
       hints.push({
         id: `${rule.id}-${start}`,
+        ruleId: rule.id,
         type: rule.type,
         label: match[0].trim().slice(0, 20),
         quote: match[0].trim(),
@@ -246,6 +247,7 @@ export function runLocalLint(input: string, scenario: Scenario = 'general'): Loc
     if (matchA && matchB) {
       hints.push({
         id: pair.id,
+        ruleId: pair.id,
         type: 'conflict',
         label: pair.label,
         quote: `${matchA[0]} ↔ ${matchB[0]}`,
@@ -259,6 +261,7 @@ export function runLocalLint(input: string, scenario: Scenario = 'general'): Loc
   if (text.length >= 10 && !FORMAT_HINT_REGEX.test(text)) {
     hints.push({
       id: 'missing-format-global',
+      ruleId: 'missing-format-global',
       type: 'missing_format',
       label: '未指定输出格式/长度',
       quote: null,
@@ -271,6 +274,7 @@ export function runLocalLint(input: string, scenario: Scenario = 'general'): Loc
   if (text.length >= 10 && !CONSTRAINT_HINT_REGEX.test(text)) {
     hints.push({
       id: 'missing-constraint-global',
+      ruleId: 'missing-constraint-global',
       type: 'missing_constraint',
       label: '缺少负面/防幻觉约束',
       quote: null,

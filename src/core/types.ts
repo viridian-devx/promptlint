@@ -12,6 +12,7 @@ export interface PromptIssue {
   quote: string | null;   // 原文中触发问题的片段，全局缺失时为 null
   reason: string;         // 问题诊断原因（简明犀利，不超过 40 字）
   suggestion: string;     // 具体修改建议
+  ruleId?: string;        // 仅本地引擎/可修复项附带的规则标识（不影响 LLM JSON）
 }
 
 export interface DiagnosisResult {
@@ -55,6 +56,7 @@ export interface HistoryItem {
 
 export interface LocalHint {
   id: string;
+  ruleId: string;
   type: IssueType;
   label: string;
   quote: string | null;
@@ -84,6 +86,8 @@ export interface CompareEntry {
 }
 
 export type ThemeMode = 'dark' | 'light';
+
+export type EngineMode = 'native' | 'byok';
 
 export type OutputTab = 'concise' | 'strict' | 'diff';
 export type DiffTarget = 'concise' | 'strict';

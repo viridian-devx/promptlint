@@ -1,10 +1,11 @@
-import type { ApiConfig, ApiProfile, HistoryItem, ThemeMode } from './types';
+import type { ApiConfig, ApiProfile, EngineMode, HistoryItem, ThemeMode } from './types';
 
 const KEYS = {
   apiConfig: 'promptlint.api_config.v1',
   apiProfiles: 'promptlint.api_profiles.v1',
   history: 'promptlint.history.v1',
   theme: 'promptlint.theme.v1',
+  engineMode: 'promptlint.engine_mode.v1',
 } as const;
 
 export const MAX_HISTORY_ITEMS = 10;
@@ -96,6 +97,24 @@ export function loadTheme(): ThemeMode {
 export function saveTheme(theme: ThemeMode): void {
   try {
     window.localStorage.setItem(KEYS.theme, theme);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadEngineMode(fallback: EngineMode): EngineMode {
+  try {
+    const raw = window.localStorage.getItem(KEYS.engineMode);
+    if (raw === 'native' || raw === 'byok') return raw;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveEngineMode(mode: EngineMode): void {
+  try {
+    window.localStorage.setItem(KEYS.engineMode, mode);
   } catch {
     // ignore
   }

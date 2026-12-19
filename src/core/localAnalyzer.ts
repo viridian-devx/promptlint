@@ -140,6 +140,7 @@ export function runLocalDiagnosis(rawInput: string, scenario: Scenario): Diagnos
       quote: h.quote,
       reason: h.reason,
       suggestion: h.suggestion,
+      ruleId: h.ruleId,
     }))
     .sort((a, b) => severityOrder[a.type] - severityOrder[b.type]);
 

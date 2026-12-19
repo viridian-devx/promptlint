@@ -3,6 +3,13 @@ import { computeDiff, computeDiffMetrics, formatDeltaPercent } from './diff';
 import { EXAMPLE_PROMPTS } from './examples';
 import { buildMarkdownReport } from './export';
 import {
+  CONSTRAINT_CHIPS,
+  applyIssueFix,
+  buildMetaPromptBundle,
+  fixAllHints,
+  toggleConstraintChip,
+} from './fixer';
+import {
   extractJsonObject,
   isLocalEndpoint,
   normalizeCompletionsUrl,
@@ -159,5 +166,57 @@ describe('tokens, diff, local analyzer, and export', () => {
     expect(md).toContain('# PromptLint 诊断报告');
     expect(md).toContain('精简重构版');
     expect(md).toContain('严谨约束版');
+  });
+});
+
+describe('native interactive fixer & prompt builder', () => {
+  it('fixes all local hints, preserves placeholders, and boosts clarity score', () => {
+    const noisy =
+      '你好！你是一个拥有15年经验的世界顶级工程师，请你认真思考，尽量详细一点调试 {{snippet}}，谢谢！';
+    const beforeScore = computeLocalScore(noisy, runLocalLint(noisy, 'coding'));
+    const { text: fixed, appliedCount } = fixAllHints(noisy, 'coding');
+    const afterScore = computeLocalScore(fixed, runLocalLint(fixed, 'coding'));
+
+    expect(appliedCount).toBeGreaterThanOrEqual(4);
+    expect(fixed).toContain('{{snippet}}');
+    expect(fixed).not.toContain('15年经验');
+    expect(fixed).not.toContain('世界顶级');
+    expect(afterScore).toBeGreaterThan(beforeScore + 30);
+
+    // Running fixAllHints a second time should be idempotent (0 new fixes)
+    const secondPass = fixAllHints(fixed, 'coding');
+    expect(secondPass.appliedCount).toBe(0);
+
+    // Ensure Chinese example 1 merges adjacent replacements cleanly with zero duplicates or dangling "一下"
+    const ex1Fixed = fixAllHints(EXAMPLE_PROMPTS[0].input, 'general').text;
+    expect(ex1Fixed).not.toContain('一下我的');
+    const occurrences = ex1Fixed.split('面向专业读者、禁用空洞形容词').length - 1;
+    expect(occurrences).toBeLessThanOrEqual(1);
+    expect(ex1Fixed).toContain('分点说明关键依据，改写');
+  });
+
+  it('applies single issue fix for global missing format/constraint', () => {
+    const raw = '分析一下这份用户留存曲线下跌原因';
+    const afterFormat = applyIssueFix(raw, 'analysis', {
+      type: 'missing_format',
+      quote: null,
+      reason: '缺格式',
+      suggestion: '加表格',
+      ruleId: 'missing-format-global',
+    });
+    expect(afterFormat).toContain('Markdown 表格');
+  });
+
+  it('toggles constraint chips idempotently and builds web-AI meta-prompt bundle', () => {
+    const chip = CONSTRAINT_CHIPS.find((c) => c.id === 'no-hallucination')!;
+    const added = toggleConstraintChip('总结 {{doc}}', chip);
+    expect(added).toContain('严禁编造');
+    const removed = toggleConstraintChip(added, chip);
+    expect(removed).not.toContain('严禁编造');
+
+    const bundle = buildMetaPromptBundle('帮我优化 {{doc}}', 'writing');
+    expect(bundle).toContain('PromptLint');
+    expect(bundle).toContain('{{doc}}');
+    expect(bundle).toContain('<raw_prompt>');
   });
 });

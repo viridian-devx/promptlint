@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CompareModal } from './components/CompareModal';
 import { DiagnosisPanel } from './components/DiagnosisPanel';
 import { Header } from './components/Header';
@@ -8,16 +8,27 @@ import { OutputPanel } from './components/OutputPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { Toast, type ToastMessage, type ToastTone } from './components/Toast';
 import { EXAMPLE_PROMPTS } from './core/examples';
+import {
+  applyHintFix,
+  applyIssueFix,
+  buildMetaPromptBundle,
+  canFixIssue,
+  fixAllHints,
+  toggleConstraintChip,
+  type ConstraintChip,
+} from './core/fixer';
 import { diagnoseWithLLM, requiresApiKey } from './core/llm';
 import { runLocalDiagnosis } from './core/localAnalyzer';
 import {
   loadApiConfig,
   loadApiProfiles,
+  loadEngineMode,
   loadHistory,
   loadTheme,
   pushHistory,
   saveApiConfig,
   saveApiProfiles,
+  saveEngineMode,
   saveHistory,
   saveTheme,
 } from './core/storage';
@@ -27,8 +38,11 @@ import type {
   ApiConfig,
   ApiProfile,
   DiagnosisResult,
+  EngineMode,
   ExamplePrompt,
   HistoryItem,
+  LocalHint,
+  PromptIssue,
   Scenario,
   ThemeMode,
 } from './core/types';
@@ -40,6 +54,15 @@ export default function App() {
   const [apiConfig, setApiConfig] = useState<ApiConfig>(() => loadApiConfig());
   const [profiles, setProfiles] = useState<ApiProfile[]>(() => loadApiProfiles());
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory());
+
+  const initialApiReady =
+    Boolean(apiConfig.baseUrl.trim()) &&
+    Boolean(apiConfig.model.trim()) &&
+    (!requiresApiKey(apiConfig) || Boolean(apiConfig.apiKey.trim()));
+
+  const [engineMode, setEngineMode] = useState<EngineMode>(() =>
+    loadEngineMode(initialApiReady ? 'byok' : 'native'),
+  );
 
   // Pre-load the first curated example so reviewers see value immediately with zero setup
   const [input, setInput] = useState<string>(INITIAL_EXAMPLE.input);
@@ -70,6 +93,11 @@ export default function App() {
     Boolean(apiConfig.model.trim()) &&
     (!requiresApiKey(apiConfig) || Boolean(apiConfig.apiKey.trim()));
 
+  const fixableCount = useMemo(
+    () => (result ? result.issues.filter((i) => canFixIssue(i)).length : 0),
+    [result],
+  );
+
   // Sync theme class on <html>
   useEffect(() => {
     const root = document.documentElement;
@@ -80,6 +108,10 @@ export default function App() {
     }
     saveTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    saveEngineMode(engineMode);
+  }, [engineMode]);
 
   // Cleanup active request & timers on unmount
   useEffect(() => {
@@ -164,7 +196,7 @@ export default function App() {
       result: localResult,
     });
 
-    showToast('info', '已完成本地静态规则诊断', '接入 API Key 后可解锁深层语义重构。');
+    showToast('success', `本地诊断完成 · ${localResult.score} 分`, '可点击右侧「应用修复」原地改写，或复制给网页 AI 深度重构。');
   }, [input, scenario, recordHistory, showToast]);
 
   const handleDiagnoseLLM = useCallback(async () => {
@@ -172,7 +204,7 @@ export default function App() {
     if (!trimmed) return;
 
     if (requiresApiKey(apiConfig) && !apiConfig.apiKey.trim()) {
-      showToast('info', '请先配置 API Key', '支持 OpenAI、DeepSeek、Gemini 兼容端点或免 Key 的本地 Ollama。');
+      showToast('info', '请先配置自己的 API Key', '你也可随时切回「原生方案（免 Key）」使用本地诊断与修复。');
       setSettingsOpen(true);
       return;
     }
@@ -231,6 +263,129 @@ export default function App() {
     }
   }, [apiConfig, input, scenario, recordHistory, showToast]);
 
+  const handleRunPrimary = useCallback(() => {
+    if (engineMode === 'native') {
+      handleDiagnoseLocal();
+    } else {
+      void handleDiagnoseLLM();
+    }
+  }, [engineMode, handleDiagnoseLocal, handleDiagnoseLLM]);
+
+  const handleApplyAllFixes = useCallback(() => {
+    const before = input.trim();
+    if (!before) return;
+    const { text: fixed, appliedCount } = fixAllHints(before, scenario);
+    if (appliedCount === 0 || fixed === before) {
+      showToast('info', '没有可自动修复的本地项');
+      return;
+    }
+
+    const afterDiag = runLocalDiagnosis(fixed, scenario);
+    const strictRef = runLocalDiagnosis(before, scenario).optimized_strict;
+    const nextResult: DiagnosisResult = {
+      score: afterDiag.score,
+      summary: `已原地修复 ${appliedCount} 项本地问题，当前评分 ${afterDiag.score} 分；Diff 视图展示修改前后对比。`,
+      issues: afterDiag.issues,
+      optimized_concise: fixed,
+      optimized_strict: strictRef,
+    };
+
+    setActiveExampleId(null);
+    setAnalyzedInput(before);
+    setInput(fixed);
+    setResult(nextResult);
+    setResultSource('local');
+    setResultModel(undefined);
+    setResultUsage({ latencyMs: 0 });
+    setHighlightedQuote(null);
+
+    recordHistory({
+      input: before,
+      scenario,
+      source: 'local',
+      usage: { latencyMs: 0 },
+      result: nextResult,
+    });
+
+    showToast('success', `已修复 ${appliedCount} 项 · 当前 ${afterDiag.score} 分`, 'Diff 视图已保留修复前原文对比。');
+  }, [input, scenario, recordHistory, showToast]);
+
+  const handleApplySingleHintFix = useCallback(
+    (hint: LocalHint) => {
+      const before = input.trim();
+      if (!before) return;
+      const fixed = applyHintFix(input, scenario, hint);
+      if (fixed === input) return;
+
+      const afterDiag = runLocalDiagnosis(fixed, scenario);
+      setActiveExampleId(null);
+      setAnalyzedInput(before);
+      setInput(fixed);
+      setResult({
+        ...afterDiag,
+        optimized_concise: fixed,
+        summary: `已应用「${hint.label}」修复，当前评分 ${afterDiag.score} 分。`,
+      });
+      setResultSource('local');
+      setResultModel(undefined);
+      setHighlightedQuote(null);
+      showToast('success', `已修复「${hint.label}」`, `当前实时评分 ${afterDiag.score} 分`);
+    },
+    [input, scenario, showToast],
+  );
+
+  const handleFixIssue = useCallback(
+    (issue: PromptIssue) => {
+      const before = input.trim();
+      if (!before) return;
+      const fixed = applyIssueFix(input, scenario, issue);
+      if (fixed === input) {
+        showToast('info', '该条目需结合语义手动调整，或切换网页 AI / BYOK 处理');
+        return;
+      }
+
+      const afterDiag = runLocalDiagnosis(fixed, scenario);
+      setActiveExampleId(null);
+      setAnalyzedInput(before);
+      setInput(fixed);
+      setResult({
+        ...afterDiag,
+        optimized_concise: fixed,
+        summary: `已应用修复，当前评分 ${afterDiag.score} 分；Diff 视图保留修改前原文。`,
+      });
+      setResultSource('local');
+      setResultModel(undefined);
+      setHighlightedQuote(null);
+      showToast('success', '已应用单项修复', `当前实时评分 ${afterDiag.score} 分`);
+    },
+    [input, scenario, showToast],
+  );
+
+  const handleToggleConstraintChip = useCallback(
+    (chip: ConstraintChip) => {
+      const next = toggleConstraintChip(input, chip);
+      setInput(next);
+      setActiveExampleId(null);
+    },
+    [input],
+  );
+
+  const handleCopyMetaPrompt = useCallback(async () => {
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    const bundle = buildMetaPromptBundle(trimmed, scenario);
+    try {
+      await navigator.clipboard.writeText(bundle);
+      showToast(
+        'success',
+        '已复制诊改指令包',
+        '直接粘贴到 ChatGPT / DeepSeek / Claude / Gemini 网页版即可免 Key 获取深度重构。',
+      );
+    } catch {
+      showToast('error', '复制失败', '浏览器未授予剪贴板权限。');
+    }
+  }, [input, scenario, showToast]);
+
   const handleCancel = useCallback(() => {
     abortRef.current?.abort();
   }, []);
@@ -239,6 +394,13 @@ export default function App() {
     (next: ApiConfig) => {
       setApiConfig(next);
       saveApiConfig(next);
+      const ready =
+        Boolean(next.baseUrl.trim()) &&
+        Boolean(next.model.trim()) &&
+        (!requiresApiKey(next) || Boolean(next.apiKey.trim()));
+      if (ready) {
+        setEngineMode('byok');
+      }
       showToast('success', 'API 配置已保存到本地浏览器', `${next.model} · ${next.baseUrl}`);
     },
     [showToast],
@@ -279,7 +441,7 @@ export default function App() {
     (text: string) => {
       setInput(text);
       setActiveExampleId(null);
-      showToast('info', '已回填至输入框', '可点击「本地快检」或「诊断并重构」验证分数变化。');
+      showToast('info', '已回填至输入框', '可再次诊断验证评分变化。');
     },
     [showToast],
   );
@@ -324,10 +486,10 @@ export default function App() {
         {/* Subtle tagline strip */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
           <p>
-            像 <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-primary">ESLint</code> 一样诊断 AI 提示词：挑毛病 → 脱水去噪 → 补全边界约束 → 行内 Diff。
+            像 <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-primary">ESLint</code> 一样诊断 AI 提示词：原生免 Key 交互修复，或自接 API Key 深度重构。
           </p>
           <span className="font-mono text-[11px] text-ink-muted">
-            零后端 · 本地存储 · BYOK
+            零后端 · 本地存储 · 原生免 Key / BYOK
           </span>
         </div>
 
@@ -339,14 +501,21 @@ export default function App() {
               onChange={handleInputChange}
               scenario={scenario}
               onScenarioChange={setScenario}
+              engineMode={engineMode}
+              onEngineModeChange={setEngineMode}
               activeExampleId={activeExampleId}
               onSelectExample={handleSelectExample}
               isLoading={isLoading}
-              onDiagnoseLLM={() => void handleDiagnoseLLM()}
-              onDiagnoseLocal={handleDiagnoseLocal}
+              onRunPrimary={handleRunPrimary}
+              onApplyAllFixes={handleApplyAllFixes}
+              onApplySingleHintFix={handleApplySingleHintFix}
+              onToggleConstraintChip={handleToggleConstraintChip}
+              onCopyMetaPrompt={() => void handleCopyMetaPrompt()}
               onCancel={handleCancel}
               onClear={handleClear}
+              onOpenSettings={() => setSettingsOpen(true)}
               hasApiReady={hasApiReady}
+              activeModel={apiConfig.model}
               highlightedQuote={highlightedQuote}
             />
           </div>
@@ -359,6 +528,9 @@ export default function App() {
               usage={resultUsage}
               isLoading={isLoading}
               onQuoteHover={setHighlightedQuote}
+              onFixIssue={handleFixIssue}
+              onFixAll={handleApplyAllFixes}
+              fixableCount={fixableCount}
             />
             <OutputPanel
               originalInput={analyzedInput}
@@ -367,6 +539,7 @@ export default function App() {
               model={resultModel}
               result={result}
               onApplyToInput={handleApplyToInput}
+              onCopyMetaPrompt={() => void handleCopyMetaPrompt()}
               onNotify={(title, detail) => showToast('success', title, detail)}
             />
           </div>

@@ -8,6 +8,7 @@ import {
   FileText,
   RotateCcw,
   Rows3,
+  Send,
   TriangleAlert,
 } from 'lucide-react';
 import {
@@ -33,6 +34,7 @@ interface OutputPanelProps {
   model?: string;
   result: DiagnosisResult | null;
   onApplyToInput: (text: string) => void;
+  onCopyMetaPrompt: () => void;
   onNotify: (title: string, detail?: string) => void;
 }
 
@@ -43,6 +45,7 @@ export function OutputPanel({
   model,
   result,
   onApplyToInput,
+  onCopyMetaPrompt,
   onNotify,
 }: OutputPanelProps) {
   const [activeTab, setActiveTab] = useState<OutputTab>('concise');
@@ -187,6 +190,16 @@ export function OutputPanel({
 
         {/* Utility Buttons */}
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onCopyMetaPrompt}
+            title="打包 PromptLint 诊断指令与原文，免 API Key 直接粘到 ChatGPT / DeepSeek / Claude / Gemini 网页版"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-line-subtle bg-surface-2/70 px-2 text-[11px] font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
+          >
+            <Send className="h-3 w-3 text-emerald-500" />
+            <span className="hidden sm:inline">给网页 AI</span>
+          </button>
+
           <button
             type="button"
             onClick={() => onApplyToInput(currentText)}
