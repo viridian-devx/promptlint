@@ -45,7 +45,7 @@ export function detectUniversalIntent(text: string, scenario: Scenario): Univers
     return 'story';
   }
   if (
-    /一段文字|一段话|散文|随笔|日记|描写|描绘|写.{0,12}(?:的感觉|的氛围|的画面|的场景|的心情|的日常|的体验)|短文|小作文|\ba\s+(?:[a-z]+\s+){0,2}(?:paragraph|passage|vignette|reflection|essay|piece|description)\s+(?:about|on|of|capturing|describing)|write about|capture the feeling of/i.test(
+    /(?:写|描写|描绘|记录|描述)(?:一点|一些|点|几句|一段|一篇|个)?[^。！？\n]{0,20}(?:感觉|感受|体验|心情|情绪|氛围|画面|场景|日常|经历|想法|念头|瞬间|样子|状态|回忆|片段|心境)|一段文字|一段话|散文|随笔|日记|描写|描绘|短文|小作文|\b(?:write|draft|capture|describe)\s+(?:a\s+)?(?:(?:bit|little|few|short|brief|quick|simple|plain|small|[a-z]+)\s+){0,3}(?:paragraph|passage|vignette|reflection|essay|piece|description|note|lines?|sentences?|thoughts?|mood|feeling|vibe|moment|scene)\b|\b(?:capture|describe)\s+(?:the\s+feeling|what\s+it\s+feels?\s+like|how\s+it\s+feels?)\b/i.test(
       text,
     )
   ) {
@@ -106,6 +106,8 @@ const TONE_MAP: Array<{ pattern: RegExp; label: Record<Locale, string> }> = [
   { pattern: /轻松|chill|relaxed|lighthearted/i, label: { zh: '轻松日常', en: 'lighthearted' } },
   { pattern: /幽默|搞笑|有趣|funny|witty|humorous/i, label: { zh: '适度幽默', en: 'lightly witty' } },
   { pattern: /平平常常|平实|朴素|朴实|生活化|白描|不浮夸|plainspoken|understated|everyday|unpretentious/i, label: { zh: '平实朴素', en: 'plain & understated' } },
+  { pattern: /像普通人|普通人(?:视角|心里)|内心独白|碎碎念|大白话|像聊天|ordinary person|regular person|everyday voice/i, label: { zh: '普通人口吻', en: 'everyday voice' } },
+  { pattern: /句子(?:再)?简单|短句|句式简单|别用长难句|simple sentences?|short sentences?/i, label: { zh: '简短句式', en: 'short simple sentences' } },
   { pattern: /顺口|流畅|顺畅|好读|smooth|readable|easy flow|flowing/i, label: { zh: '读感顺口', en: 'smooth flow' } },
   { pattern: /自然|接地气|真实|口语|natural|conversational|authentic/i, label: { zh: '自然真实', en: 'natural & grounded' } },
   { pattern: /治愈|温暖|温馨|warm|cozy|comforting/i, label: { zh: '温暖治愈', en: 'warm & comforting' } },
@@ -140,7 +142,7 @@ function extractLengthSpec(text: string, locale: Locale, intent: UniversalIntent
   if (/几分钟|a few minutes/i.test(text)) {
     return locale === 'en' ? '≤ 15 min total prep & cook' : '总耗时 ≤ 15 分钟';
   }
-  if (/不用太长|不要太长|别太长|字数别太多|not too long|keep it short/i.test(text)) {
+  if (/不用太长|不要太长|别太长|不要写太长|别写太长|不要弄太长|别写太多|字数别太多|简短一点|短一点|别啰嗦|not too long|don't write too much|not too wordy|keep it (?:short|brief|concise)/i.test(text)) {
     if (intent === 'prose') {
       return locale === 'en' ? '150–250 words (single paragraph)' : '150–300 字（单段）';
     }
@@ -173,44 +175,48 @@ function extractAvoidClauses(text: string, locale: Locale): string[] {
     );
   }
 
-  // Extract concrete Chinese negative preferences ("不要太吓人", "不用写得很华丽", "不要好多成语堆在一起")
+  // Extract concrete Chinese negative preferences ("不要太吓人", "不用写得很华丽", "不要好多成语堆在一起", "别搞得怪怪的")
   const zhNegRegex = /(?:不要|别|不用|少用|避免|不想|忌)\s*(?:那种|搞得|弄得|写得|讲得|说得)?([^，,。！？；\n]{2,18})/g;
   let m: RegExpExecArray | null;
   while ((m = zhNegRegex.exec(text)) !== null) {
     const raw = m[1].trim();
-    if (/^ai|生硬|太长|太多|长$|编造|臆测|重构|泄露|客套|废话|太多大道理/i.test(raw)) {
+    if (/^ai|写?太长|弄?太长|写?太多|太多$|长$|编造|臆测|重构|泄露|客套|废话|太多大道理/i.test(raw)) {
       if (/太多大道理/.test(raw)) add(locale === 'en' ? 'preachy lectures' : '空泛说教与大道理');
       continue;
     }
     if (/成语/.test(raw)) {
       add(locale === 'en' ? 'piling up idioms' : '堆砌成语（改用白话细节描写）');
-    } else if (/华丽|辞藻|浮夸|煽情|矫情|鸡汤|升华|流水账|翻译腔|大词|排比/.test(raw)) {
-      const cleanRaw = raw
-        .replace(/^(?:太|特别|很|过于)\s*/, '')
-        .replace(/华丽/, '辞藻华丽、过度修辞');
+    } else if (/文艺|矫情|煽情|华丽|辞藻|浮夸|鸡汤|升华|流水账|翻译腔|大词|排比/.test(raw)) {
+      const stripped = raw.replace(/^(?:很|太|特别|非常|过于|有点|那么|这么|挺)\s*/, '');
+      const cleanRaw = stripped
+        .replace(/文艺/, '文艺腔/过度抒情')
+        .replace(/华丽/, '辞藻华丽/过度修辞');
       add(cleanRaw);
-    } else if (/^(太|特别|很|过于)/.test(raw) || /吓人|恐怖|累|辣|贵|难|偏|假|广告|严肃|正式|死板|复杂|夸张|说教|套路/.test(raw)) {
-      const normalized = raw
-        .replace(/^太?吓人/, '恐怖惊悚情节')
-        .replace(/^太?累/, '高强度赶路（留足休息时间）')
-        .replace(/^太?辣/, '重辣刺激口味')
-        .replace(/^太?贵|花太多/, '超预算高消费项')
-        .replace(/^太?难/, '门槛过高的硬核步骤')
-        .replace(/^太?偏/, '冷门偏题内容')
-        .replace(/^太?假/, '虚假夸大经历')
-        .replace(/^太?像广告/, '硬广推销口吻')
-        .replace(/^特别?厉害|太厉害/, '过度炫技/辞藻堆砌');
+    } else if (/怪怪的|奇怪|别扭|生硬|不自然|造作|刻意|做作/.test(raw)) {
+      add(locale === 'en' ? 'awkward, stiff, or forced phrasing' : '生硬/刻意或不自然表达');
+    } else if (/^(太|特别|很|过于|有点|挺)/.test(raw) || /吓人|恐怖|累|辣|贵|难|偏|假|广告|严肃|正式|死板|复杂|夸张|说教|套路|油腻|肉麻|书面|沉重/.test(raw)) {
+      const stripped = raw.replace(/^(?:很|太|特别|非常|过于|有点|那么|这么|挺)\s*/, '');
+      const normalized = stripped
+        .replace(/^吓人/, '恐怖惊悚情节')
+        .replace(/^累/, '高强度赶路（留足休息时间）')
+        .replace(/^辣/, '重辣刺激口味')
+        .replace(/^贵|花太多/, '超预算高消费项')
+        .replace(/^难/, '门槛过高的硬核步骤')
+        .replace(/^偏/, '冷门偏题内容')
+        .replace(/^假/, '虚假夸大经历')
+        .replace(/^像广告/, '硬广推销口吻')
+        .replace(/^厉害/, '过度炫技/辞藻堆砌');
       add(normalized);
     }
     if (avoids.length >= 4) break;
   }
 
-  // Extract concrete English negative preferences ("nothing too scary", "avoid idioms", "not flowery")
-  const enNegRegex = /\b(?:nothing too|not too|not overly|avoid|without|no)\s+([a-z][a-z0-9\s-]{2,28})(?=[,.;!?\n]|$)/gi;
+  // Extract concrete English negative preferences ("nothing too scary", "avoid idioms", "not overly artsy")
+  const enNegRegex = /\b(?:nothing too|not too|not overly|don't make it(?: sound)?(?: too)?|avoid|without|no)\s+([a-z][a-z0-9\s-]{2,28})(?=[,.;!?\n]|$)/gi;
   while ((m = enNegRegex.exec(text)) !== null) {
     const raw = m[1].trim();
-    if (/long|robotic|ai-sounding|fabricat|guess|preamble|refactor/i.test(raw)) continue;
-    if (/scary|dark|spicy|expensive|rushed|heavy|formal|technical|complex|salesy|pushy|cliche|cheesy|idiom|flowery|purple|jargon|buzzword|emoji|bullet|moraliz|preach|fluff|hype/i.test(raw)) {
+    if (/long|much|wordy|robotic|ai-sounding|fabricat|guess|preamble|refactor/i.test(raw)) continue;
+    if (/scary|dark|spicy|expensive|rushed|heavy|formal|technical|complex|salesy|pushy|cliche|cheesy|cring|idiom|flowery|purple|artsy|pretentious|poetic|dramatic|weird|awkward|stiff|forced|unnatural|jargon|buzzword|emoji|bullet|moraliz|preach|fluff|hype/i.test(raw)) {
       add(raw);
     }
     if (avoids.length >= 4) break;
@@ -324,13 +330,13 @@ function detectMissingSlots(
 function extractTopic(rawText: string, intent: UniversalIntent): string | null {
   if (intent === 'prose') {
     const zh = rawText.match(
-      /(?:写一段(?:文字|话)?|写一篇(?:散文|随笔|短文)?|写个?日记)[，,、\s]*(?:写|描写|描绘|关于)?([^。！？；\n]{2,28})/,
+      /(?:写(?:一点|一些|点|几句|一段(?:文字|话)?|一篇(?:散文|随笔|短文)?|个?日记))[，,、\s]*(?:写|描写|描绘|关于|记录)?([^，,。！？；\n]{2,28})/,
     );
     if (zh?.[1]) return zh[1].replace(/^(?:一下|关于)\s*/, '').trim();
-    const zhSimple = rawText.match(/(?:描写|描绘|写)(.{2,24}(?:感觉|氛围|画面|场景|心情|体验|瞬间))/);
+    const zhSimple = rawText.match(/(?:描写|描绘|记录|写)(?:一点|一些|点)?(.{2,24}(?:感觉|感受|氛围|画面|场景|心情|情绪|体验|瞬间|想法|念头|回忆|日常|状态|片段|样子))/);
     if (zhSimple?.[1]) return zhSimple[1].replace(/^(?:一下|关于)\s*/, '').trim();
     const en = rawText.match(
-      /(?:write\s+(?:a\s+)?(?:[a-z]+\s+){0,2}(?:paragraph|passage|piece|vignette|essay|description)|describe)\s+(?:about|on|of|capturing|describing)?\s*([^.,;!?\n]{3,56})/i,
+      /(?:write\s+(?:a\s+)?(?:(?:bit|little|few|short|brief|quick|simple|plain|small|[a-z]+)\s+){0,3}(?:paragraph|passage|piece|vignette|essay|description|note|lines?|sentences?|thoughts?)|describe|capture)\s+(?:about|on|of|capturing|describing)?\s*([^.,;!?\n]{3,56})/i,
     );
     if (en?.[1]) return en[1].trim();
   }

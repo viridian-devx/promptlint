@@ -141,31 +141,28 @@ describe('tokens, diff, native compiler v2, fixer, and export', () => {
     expect(computeDiff('你好世界', '你好工具', 'char').some((c) => c.removed)).toBe(true);
   });
 
-  it('runs bilingual native compiler v2 preserving placeholders and intent', () => {
+  it('runs bilingual native de-noiser preserving placeholders without bloating', () => {
     const zhRes = runLocalDiagnosis(EXAMPLE_PROMPTS[1].input.zh, 'coding', 'zh');
     expect(zhRes.optimized_concise).toContain('[粘贴报错与代码]');
-    expect(zhRes.optimized_strict).toContain('unified diff');
+    expect(zhRes.optimized_concise.length).toBeLessThan(EXAMPLE_PROMPTS[1].input.zh.length);
+    expect(zhRes.optimized_concise).not.toContain('任务目标');
 
     const enRes = runLocalDiagnosis(EXAMPLE_PROMPTS[2].input.en, 'analysis', 'en');
-    expect(enRes.optimized_concise).toContain('[not stated]');
-    expect(enRes.optimized_strict).toContain('Constraints:');
+    expect(enRes.optimized_concise.length).toBeLessThan(EXAMPLE_PROMPTS[2].input.en.length);
+    expect(enRes.optimized_strict).toContain('[not stated]');
   });
 
-  it('fixes Chinese & English prompts idempotently with clean merging', () => {
+  it('fixes Chinese & English prompts idempotently by pure de-noising', () => {
     const ex1Zh = fixAllHints(EXAMPLE_PROMPTS[0].input.zh, 'general', 'zh');
-    expect(ex1Zh.text).not.toContain('一下我的');
-    expect(ex1Zh.text.split('面向专业读者、禁用空洞形容词').length - 1).toBeLessThanOrEqual(1);
-    expect(ex1Zh.text).toContain('分点说明关键依据，改写');
+    expect(ex1Zh.text).not.toContain('20年经验');
+    expect(ex1Zh.text).not.toContain('谢谢');
+    expect(ex1Zh.text.length).toBeLessThan(EXAMPLE_PROMPTS[0].input.zh.length);
     expect(fixAllHints(ex1Zh.text, 'general', 'zh').appliedCount).toBe(0);
 
     const ex1En = fixAllHints(EXAMPLE_PROMPTS[0].input.en, 'general', 'en');
-    expect(ex1En.text).toContain('Constraints:');
-    expect(ex1En.text).toContain('Output:');
+    expect(ex1En.text.length).toBeLessThan(EXAMPLE_PROMPTS[0].input.en.length);
     expect(ex1En.text).not.toMatch(/world-class/i);
     expect(ex1En.text).not.toMatch(/Thank you/i);
-    expect(
-      computeLocalScore(ex1En.text, runLocalLint(ex1En.text, 'general', 'en')),
-    ).toBeGreaterThan(80);
 
     // Regression: never truncate words inside long English persona sentences ("rience.")
     const ex2En = fixAllHints(EXAMPLE_PROMPTS[1].input.en, 'coding', 'en');
@@ -175,7 +172,7 @@ describe('tokens, diff, native compiler v2, fixer, and export', () => {
     expect(runLocalLint(ex2En.text, 'coding', 'en').some((h) => h.type === 'conflict')).toBe(false);
   });
 
-  it('applies single issue fix, toggles bilingual chips, and builds meta-prompt bundles', () => {
+  it('applies single issue fix, toggles compact chips, and builds meta-prompt bundles', () => {
     const fixed = applyIssueFix('Analyze churn drop', 'analysis', {
       type: 'missing_format',
       quote: null,
@@ -183,7 +180,7 @@ describe('tokens, diff, native compiler v2, fixer, and export', () => {
       suggestion: 'Add table',
       ruleId: 'missing-format-global',
     }, 'en');
-    expect(fixed).toContain('Markdown evidence table');
+    expect(fixed).toContain('Markdown table');
 
     const chip = CONSTRAINT_CHIPS.find((c) => c.id === 'no-hallucination')!;
     const addedEn = toggleConstraintChip('Summarize {{doc}}', chip, 'en');

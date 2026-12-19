@@ -304,17 +304,25 @@ describe('simulated real-world user inputs — crash safety & invariants', () =>
     expect(res.score).toBeGreaterThanOrEqual(10);
   });
 
-  it('produces idempotent, clean fixes on all 8 built-in examples (ZH + EN)', () => {
+  it('produces idempotent, strictly shrinking de-noised fixes on all 12 built-in examples (ZH + EN)', () => {
     for (const ex of EXAMPLE_PROMPTS) {
       for (const locale of ['zh', 'en'] as const) {
         const pass1 = fixAllHints(ex.input[locale], ex.scenario, locale);
         const pass2 = fixAllHints(pass1.text, ex.scenario, locale);
         expect(pass2.appliedCount, `[${ex.id}/${locale}] idempotent pass2`).toBe(0);
-        const afterScore = computeLocalScore(
-          pass1.text,
-          runLocalLint(pass1.text, ex.scenario, locale),
-        );
-        expect(afterScore, `[${ex.id}/${locale}] high score after fix`).toBeGreaterThanOrEqual(85);
+        const diag = runLocalDiagnosis(ex.input[locale], ex.scenario, locale);
+        expect(
+          diag.optimized_concise.length,
+          `[${ex.id}/${locale}] de-noised shorter than original`,
+        ).toBeLessThan(ex.input[locale].length);
+        expect(
+          ex.result[locale].optimized_concise.length,
+          `[${ex.id}/${locale}] sample concise shorter than original`,
+        ).toBeLessThan(ex.input[locale].length);
+        expect(
+          ex.result[locale].optimized_strict.length,
+          `[${ex.id}/${locale}] sample strict stays compact`,
+        ).toBeLessThanOrEqual(ex.input[locale].length);
       }
     }
   });
@@ -326,8 +334,8 @@ describe('simulated real-world user inputs — crash safety & invariants', () =>
       'zh',
     );
     expect(longZh.text).not.toContain('非常感谢');
-    expect(longZh.text).not.toContain('一下，帮我');
-    expect(runLocalLint(longZh.text, 'analysis', 'zh')).toHaveLength(0);
+    expect(longZh.text).not.toContain('认真思考');
+    expect(longZh.text.length).toBeLessThan(80);
 
     const longEn = fixAllHints(
       'Hey! I need you to kindly review this PR carefully and thoroughly as a senior backend architect with 12+ years of experience. Tell me about any bugs, performance stuff, security issues, etc., keep it brief and concise, and please do your very best because this is super important to me! Thanks in advance.',
@@ -344,36 +352,34 @@ describe('simulated real-world user inputs — crash safety & invariants', () =>
     expect(zwsp.text).not.toContain('\u200b');
   });
 
-  it('lints and fixes specialized Agent and Academic scenarios', () => {
+  it('lints and de-noises specialized Agent and Academic scenarios without bloating', () => {
     const agentPrompt = '你是一个拥有15年经验的超级智能客服Agent，帮用户调接口查订单，失败就自由发挥安抚一下！';
     const agentHints = runLocalLint(agentPrompt, 'agent', 'zh');
     expect(agentHints.some((h) => h.ruleId === 'agent-safety-global')).toBe(true);
     const agentDiag = runLocalDiagnosis(agentPrompt, 'agent', 'zh');
-    expect(agentDiag.optimized_strict).toContain('不可信数据');
-    expect(fixAllHints(agentPrompt, 'agent', 'zh').text).toContain('不可信数据');
+    expect(agentDiag.optimized_concise.length).toBeLessThan(agentPrompt.length);
+    expect(agentDiag.optimized_strict).toContain('防注入');
 
     const acadPrompt = 'Polish this paper so it proves our method is groundbreaking and add recent top-conference citations.';
     const acadHints = runLocalLint(acadPrompt, 'academic', 'en');
     expect(acadHints.some((h) => h.ruleId === 'academic-cite-global')).toBe(true);
     expect(acadHints.some((h) => h.ruleId === 'academic-hype')).toBe(true);
-    const acadFixed = fixAllHints(acadPrompt, 'academic', 'en');
-    expect(acadFixed.text).toContain('[citation needed]');
-    expect(acadFixed.text).not.toMatch(/groundbreaking/i);
+    const acadDiag = runLocalDiagnosis(acadPrompt, 'academic', 'en');
+    expect(acadDiag.optimized_concise.length).toBeLessThan(acadPrompt.length);
+    expect(acadDiag.optimized_strict).toContain('[citation needed]');
   });
 
-  it('scores colloquial beginner prompts harshly and preserves concrete entities across 12 everyday intents', () => {
-    const storyZh = runLocalDiagnosis(
-      '就是想让AI帮我写个小故事哈，随便写一点就行，风格不要太吓人，轻松一点。然后字数不用太长，几百个字差不多吧。嗯，也不用写得特别厉害，看着自然一点就好，不要那种一看就是AI写出来很生硬的话。别的好像没啥了，你看着来，差不多符合这个感觉就行。',
-      'general',
-      'zh',
-    );
-    expect(storyZh.score).toBeLessThanOrEqual(30);
-    expect(storyZh.optimized_concise).toContain('300–500');
-    expect(storyZh.optimized_concise).not.toContain('编号要点');
+  it('purely de-noises everyday beginner prompts (strictly shorter, zero template bloat)', () => {
+    const storyInput =
+      '就是想让AI帮我写个小故事哈，随便写一点就行，风格不要太吓人，轻松一点。然后字数不用太长，几百个字差不多吧。嗯，也不用写得特别厉害，看着自然一点就好，不要那种一看就是AI写出来很生硬的话。别的好像没啥了，你看着来，差不多符合这个感觉就行。';
+    const storyZh = runLocalDiagnosis(storyInput, 'general', 'zh');
+    expect(storyZh.score).toBeLessThanOrEqual(25);
+    expect(storyZh.optimized_concise.length).toBeLessThan(storyInput.length * 0.55);
+    expect(storyZh.optimized_concise).not.toMatch(/任务：|核心要素|约束条件|输出格式/);
+    expect(storyZh.optimized_concise).toContain('小故事');
+    expect(storyZh.optimized_concise).toContain('不吓人');
+    expect(storyZh.optimized_strict.length).toBeLessThan(storyInput.length);
     expect(storyZh.optimized_strict).toContain('{{题材/主角/场景}}');
-    expect(storyZh.optimized_strict).toContain('恐怖惊悚情节');
-    expect(storyZh.optimized_strict).toContain('AI 套话');
-    expect(storyZh.optimized_strict).not.toContain('核心结论');
 
     const cases: Array<[string, Locale, string]> = [
       ['打算下个月去日本玩几天，随便推荐几个地方吧，别太累，钱也别花太多，嗯就这样你看着安排', 'zh', '日本'],
@@ -389,49 +395,39 @@ describe('simulated real-world user inputs — crash safety & invariants', () =>
 
     for (const [text, locale, entity] of cases) {
       const diag = runLocalDiagnosis(text, 'general', locale);
-      expect(diag.score, `beginner score for ${entity}`).toBeLessThanOrEqual(65);
-      expect(diag.optimized_concise, `concise keeps ${entity}`).toContain(entity);
-      expect(diag.optimized_strict, `strict keeps ${entity}`).toContain(entity);
-      expect(diag.optimized_strict).not.toContain('Avoid: 太多');
+      expect(diag.optimized_concise.length, `de-noised shrinks ${entity}`).toBeLessThan(text.length);
+      expect(diag.optimized_concise, `de-noised keeps ${entity}`).toContain(entity);
+      expect(diag.optimized_concise).not.toMatch(/Task:|任务：|核心要素|Output Format:/);
     }
 
-    const storyEn = runLocalDiagnosis(
-      "I just want AI to write a short story, nothing too scary or dark, kind of chill and funny, maybe a few hundred words or so, don't make it sound robotic like AI, whatever feels right!",
-      'general',
-      'en',
-    );
-    expect(storyEn.score).toBeLessThanOrEqual(30);
-    expect(storyEn.optimized_concise).not.toContain('((');
-    expect(storyEn.optimized_strict).toContain('{{premise_or_character}}');
-    expect(storyEn.optimized_strict).toContain('scary or dark');
+    const storyEnInput =
+      "I just want AI to write a short story, nothing too scary or dark, kind of chill and funny, maybe a few hundred words or so, don't make it sound robotic like AI, whatever feels right!";
+    const storyEn = runLocalDiagnosis(storyEnInput, 'general', 'en');
+    expect(storyEn.score).toBeLessThanOrEqual(25);
+    expect(storyEn.optimized_concise.length).toBeLessThan(storyEnInput.length * 0.65);
+    expect(storyEn.optimized_strict.length).toBeLessThan(storyEnInput.length);
   });
 
-  it('compiles descriptive prose prompts cleanly without turning them into bullet Q&As', () => {
-    const duskZh = runLocalDiagnosis(
-      '帮我写一段文字，写傍晚放学路上的感觉。不用写得很华丽，平平常常就好，写真实一点。长短随便，别太长，读着顺口就行，不要好多成语堆在一起。',
-      'general',
-      'zh',
-    );
-    expect(duskZh.score).toBeLessThanOrEqual(70);
+  it('de-noises descriptive prose prompts cleanly (strictly shorter, zero bullet/template bloat)', () => {
+    const duskInput =
+      '帮我写一段文字，写傍晚放学路上的感觉。不用写得很华丽，平平常常就好，写真实一点。长短随便，别太长，读着顺口就行，不要好多成语堆在一起。';
+    const duskZh = runLocalDiagnosis(duskInput, 'general', 'zh');
+    expect(duskZh.score).toBeLessThanOrEqual(75);
+    expect(duskZh.optimized_concise.length).toBeLessThan(duskInput.length);
     expect(duskZh.optimized_concise).toContain('傍晚放学路上的感觉');
-    expect(duskZh.optimized_concise).toContain('150–300');
-    expect(duskZh.optimized_concise).not.toContain('编号要点');
-    expect(duskZh.optimized_strict).toContain('傍晚放学路上的感觉');
-    expect(duskZh.optimized_strict).toContain('华丽');
-    expect(duskZh.optimized_strict).toContain('成语');
+    expect(duskZh.optimized_concise).toContain('华丽');
+    expect(duskZh.optimized_concise).toContain('成语');
+    expect(duskZh.optimized_concise).not.toMatch(/编号要点|核心结论|任务：|输出格式/);
     expect(duskZh.optimized_strict).toContain('自然段');
-    expect(duskZh.optimized_strict).not.toContain('核心结论');
-    expect(duskZh.optimized_strict).not.toContain('编号要点');
-    expect(duskZh.optimized_strict).not.toContain('每条建议必须具体可执行');
+    expect(duskZh.optimized_strict).not.toMatch(/核心结论|编号要点/);
 
-    const duskEn = runLocalDiagnosis(
-      'Write a short paragraph about walking home after school at dusk. Not overly flowery, plain and realistic, not too long, smooth flow, avoid idioms and purple prose.',
-      'general',
-      'en',
-    );
+    const duskEnInput =
+      'Write a short paragraph about walking home after school at dusk. Not overly flowery, plain and realistic, not too long, smooth flow, avoid idioms and purple prose.';
+    const duskEn = runLocalDiagnosis(duskEnInput, 'general', 'en');
+    expect(duskEn.optimized_concise.length).toBeLessThan(duskEnInput.length);
     expect(duskEn.optimized_concise).toContain('walking home after school at dusk');
-    expect(duskEn.optimized_strict).toContain('flowing prose');
-    expect(duskEn.optimized_strict).toContain('idioms');
+    expect(duskEn.optimized_concise).toContain('idioms');
+    expect(duskEn.optimized_strict).toMatch(/flow/i);
     expect(duskEn.optimized_strict).not.toContain('Numbered points');
   });
 });

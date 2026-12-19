@@ -115,15 +115,15 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'vague-range-zh',
     type: 'vague_term',
-    pattern: /几百个?字|几十个?字|几千个?字|几百块|几千块|几分钟|不用太长|不要太长|别太长|字数别太多|也不用写得特别?(?:好|厉害|复杂|专业|正式)|(?:平平常常|真实一点|自然一点|读着?顺口|顺口)(?:就好|就行)?|看着自然一点(?:就好)?|不要那种一看就是\s*(?:AI|ai)\s*写出来很生硬的话|一看就是\s*(?:AI|ai)|(?:AI|ai)\s*味/g,
+    pattern: /几百个?字|几十个?字|几千个?字|几百块|几千块|几分钟|不用太长|不要太长|别太长|不要写太长|别写太长|不要弄太长|别写太多|字数别太多|也不用写得特别?(?:好|厉害|复杂|专业|正式)|句子(?:再)?简单(?:一点|些|点)|别(?:搞|弄|写)得(?:很|太)?怪怪的|(?:平平常常|真实一点|自然一点|读着?顺口|顺口)(?:就可以|就好|就行)?|看着自然一点(?:就可以|就好|就行)?|不要那种一看就是\s*(?:AI|ai)\s*写出来很生硬的话|一看就是\s*(?:AI|ai)|(?:AI|ai)\s*味/g,
     label: { zh: '未量化范围/感觉', en: 'Unquantified range/vibe' },
     reason: {
-      zh: '“几百字/自然一点/别太生硬”缺乏可校验判据，模型难以稳定执行。',
+      zh: '“几百字/不要写太长/自然一点/怪怪的”缺乏可校验判据，模型难以稳定执行。',
       en: 'Ranges like “a few hundred words” or “natural” lack verifiable bounds.',
     },
     suggestion: {
-      zh: '量化为具体区间（如 300–500 字）并写出具体风格动作（如多用对话、禁套话）。',
-      en: 'Specify exact bounds (e.g., 300–500 words) and concrete style rules.',
+      zh: '量化为具体区间（如 150–300 字）并写出具体风格动作（如短句、禁套话）。',
+      en: 'Specify exact bounds (e.g., 150–250 words) and concrete style rules.',
     },
   },
   {
@@ -384,7 +384,7 @@ interface ConflictPair {
 const CONFLICT_PAIRS: ConflictPair[] = [
   {
     id: 'conflict-length',
-    a: /不要太长|简短|简洁|一句话|极简|精简|越短越好|\b(?:short|concise|brief|keep it short|tl;?dr)\b/i,
+    a: /不要太长|不要写太长|别写太长|简短|简洁|一句话|极简|精简|越短越好|\b(?:short|concise|brief|keep it short|tl;?dr)\b/i,
     b: /详细一点|详尽|尽可能全面|完整代码|所有细节|不要遗漏|长篇|越详细越好|\b(?:comprehensive|exhaustive|very detailed|full code|every detail|in[- ]depth)\b/i,
     label: { zh: '篇幅矛盾', en: 'Length conflict' },
     reason: {
@@ -473,7 +473,7 @@ const FORMAT_HINT_REGEX =
 
 // Strict operational guardrails only — casual "不要太吓人" / "not too scary" must NOT count as strong guardrails!
 const CONSTRAINT_HINT_REGEX =
-  /(严禁编造|禁止编造|不得编造|禁止伪造|严禁伪造|不要编造|不确定|未知|无法确认|幻觉|迎合|客套|开场白|仅基于|严格依据|禁止重构|禁止泄露|防注入|未提及|do not fabricate|never fabricate|never invent|don't guess|do not guess|no fluff|no preamble|hallucinat|uncertain|cite provided|only use|grounded|untrusted data|minimal diff|constraints?[:：]|约束[:：]|安全[:：])/i;
+  /(禁编造|严禁编造|禁止编造|不得编造|禁止伪造|严禁伪造|不要编造|不确定|未知|无法确认|幻觉|迎合|客套|开场白|仅据原文|仅基于|严格依据|禁改无关代码|禁止重构|禁止泄露|防注入|未提及|do not fabricate|never fabricate|never invent|don't guess|do not guess|no fluff|no preamble|hallucinat|uncertain|cite provided|only use|grounded|untrusted data|minimal diff|constraints?[:：]|约束[:：]|安全[:：])/i;
 
 const AUDIENCE_HINT_REGEX =
   /(面向|读者|受众|发给客户|给老板|给工程师|给团队|beginner|developer|engineer|executive|customer|client|reader|audience|b2b|b2c)/i;
@@ -604,12 +604,12 @@ export function runLocalLint(
 
   // 2. Logical conflict detection (6 bilingual pairs, negation-aware & skipped once resolved)
   const resolvedMarkers: Record<string, RegExp> = {
-    'conflict-length': /优先级约定[:：]|priority rule:/i,
-    'conflict-tone': /语气策略[:：]|tone rule:/i,
-    'conflict-code-only': /输出范围[:：]|scope rule:/i,
-    'conflict-audience': /分层约定[:：]|layering rule:/i,
-    'conflict-certainty': /事实分区[:：]|grounding rule:/i,
-    'conflict-format': /格式裁决[:：]|format rule:/i,
+    'conflict-length': /优先级约定[:：]|优先简短结论|priority rule:|brief takeaway first/i,
+    'conflict-tone': /语气策略[:：]|礼貌无指责|tone rule:|courteous wording with firm/i,
+    'conflict-code-only': /输出范围[:：]|代码优先|scope rule:|code first \+/i,
+    'conflict-audience': /分层约定[:：]|先通俗总结|layering rule:|simple summary first/i,
+    'conflict-certainty': /事实分区[:：]|事实与推测分区|grounding rule:|split facts from assumptions/i,
+    'conflict-format': /格式裁决[:：]|仅用单一输出格式|format rule:|use one output format only/i,
   };
   for (const pair of CONFLICT_PAIRS) {
     if (resolvedMarkers[pair.id]?.test(scanText)) continue;
@@ -628,19 +628,38 @@ export function runLocalLint(
     }
   }
 
+  // Detect high-level intent once for context-aware structural messages
+  const detectedSlots =
+    text.length >= 8 ? extractPromptSlots(scanText, scanText, scenario, promptLocale) : null;
+  const isCreativeIntent =
+    detectedSlots?.intent === 'prose' || detectedSlots?.intent === 'story';
+
   // 3. Structural missing-format check
   if (text.length >= 10 && !FORMAT_HINT_REGEX.test(scanText)) {
     hints.push({
       id: 'missing-format-global',
       ruleId: 'missing-format-global',
       type: 'missing_format',
-      label: promptLocale === 'en' ? 'Missing output format' : '未指定输出格式/长度',
+      label: isCreativeIntent
+        ? promptLocale === 'en'
+          ? 'Missing word/paragraph cap'
+          : '未指定字数/段数'
+        : promptLocale === 'en'
+          ? 'Missing output format'
+          : '未指定输出格式/长度',
       quote: null,
-      reason:
-        promptLocale === 'en'
+      reason: isCreativeIntent
+        ? promptLocale === 'en'
+          ? 'Without a word or paragraph target, creative prose tends to ramble.'
+          : '未限定目标字数或段数，写出来容易篇幅失控或松散。'
+        : promptLocale === 'en'
           ? 'Without structure or length bounds, models default to verbose prose.'
           : '未规定结构或篇幅，模型默认会输出冗长散文。',
-      suggestion: SCENARIO_FORMAT_SUGGESTION[scenario][promptLocale],
+      suggestion: isCreativeIntent
+        ? promptLocale === 'en'
+          ? 'Add target length (e.g., “150–250 words, 1 natural paragraph”).'
+          : '补充目标篇幅（如“150–300 字，1–2 自然段”）。'
+        : SCENARIO_FORMAT_SUGGESTION[scenario][promptLocale],
     });
   }
 
@@ -650,13 +669,26 @@ export function runLocalLint(
       id: 'missing-constraint-global',
       ruleId: 'missing-constraint-global',
       type: 'missing_constraint',
-      label: promptLocale === 'en' ? 'Missing guardrails' : '缺少负面/防幻觉约束',
+      label: isCreativeIntent
+        ? promptLocale === 'en'
+          ? 'Missing style bans'
+          : '未写明风格禁区'
+        : promptLocale === 'en'
+          ? 'Missing guardrails'
+          : '缺少负面/防幻觉约束',
       quote: null,
-      reason:
-        promptLocale === 'en'
+      reason: isCreativeIntent
+        ? promptLocale === 'en'
+          ? 'Explicitly banning clichés or preachiness cuts generic AI tone sharply.'
+          : '明确写出要避开的表达（如“禁鸡汤/套话/强行升华”），能有效降低 AI 味。'
+        : promptLocale === 'en'
           ? 'No boundary rules increases hallucinations, speculation, and filler.'
           : '缺少“禁止什么 / 不确定怎么办”边界，易触发幻觉或迎合套话。',
-      suggestion: SCENARIO_CONSTRAINT_SUGGESTION[scenario][promptLocale],
+      suggestion: isCreativeIntent
+        ? promptLocale === 'en'
+          ? 'Add concrete bans (e.g., “no clichés, no purple prose, no moralizing”).'
+          : '列出禁用套路（如“禁文艺腔/成语堆砌/结尾升华”）。'
+        : SCENARIO_CONSTRAINT_SUGGESTION[scenario][promptLocale],
     });
   }
 
@@ -767,13 +799,12 @@ export function runLocalLint(
   }
 
   // 9. Universal missing core task slots (e.g., story without premise, travel without budget/destination)
-  if (text.length >= 8) {
-    const slots = extractPromptSlots(scanText, scanText, scenario, promptLocale);
-    for (let idx = 0; idx < slots.missingSlots.length; idx++) {
-      const slot = slots.missingSlots[idx];
+  if (detectedSlots) {
+    for (let idx = 0; idx < detectedSlots.missingSlots.length; idx++) {
+      const slot = detectedSlots.missingSlots[idx];
       hints.push({
-        id: `missing-slot-${slots.intent}-${idx}`,
-        ruleId: `missing-slot-${slots.intent}-${idx}`,
+        id: `missing-slot-${detectedSlots.intent}-${idx}`,
+        ruleId: `missing-slot-${detectedSlots.intent}-${idx}`,
         type: 'missing_constraint',
         label: slot.label[promptLocale],
         quote: null,

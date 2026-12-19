@@ -218,7 +218,7 @@ export default function App() {
     setResultModel(undefined);
     setResultUsage({ latencyMs });
     setHighlightedQuote(null);
-    setInspectorTab(localResult.issues.length > 0 ? 'issues' : 'concise');
+    setInspectorTab('concise');
 
     recordHistory({
       input: trimmed,

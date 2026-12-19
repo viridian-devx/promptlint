@@ -59,9 +59,9 @@ Your job: lint the raw prompt like ESLint (spot flaws → strip noise → lock b
    - \`missing_format\`: missing output layout (list/table/JSON/diff) or length cap.
    - \`conflict\`: contradictory instructions (e.g., “brief” vs. “exhaustive”, “polite” vs. “aggressive”).
 3. **Preserve placeholders & input language**: Keep \`{{var}}\`, \`{var}\`, \`<tag>\`, and \`[placeholder]\` verbatim. Respond in the same language as the input prompt.
-4. **Two distinct rewrites**:
-   - \`optimized_concise\`: razor-sharp high-density rewrite — cut every wasted word while keeping 100% of core intent.
-   - \`optimized_strict\`: production specification with Task, Constraints (flag unknowns, no fabrication, no preamble), and verifiable Output Format.
+4. **Two distinct rewrites (strictly anti-bloat)**:
+   - \`optimized_concise\`: pure de-noised rewrite — **must be strictly shorter than the input** whenever noise exists. Delete fluff, keep 100% of core intent, add zero templates.
+   - \`optimized_strict\`: de-noised rewrite + **minimal** missing placeholders/guardrails (1–2 compact lines max — never expand into a multi-paragraph boilerplate essay).
 5. **Strict JSON only**: No markdown prose or commentary outside the JSON object.
 
 ### ${SCENARIO_FOCUS.en[scenario]}
@@ -98,9 +98,9 @@ Return up to 8 issues sorted by severity.`;
    - \`missing_format\`：未指定输出结构（列表/表格/JSON/代码块）或长度上限。
    - \`conflict\`：指令内部逻辑冲突（如同时要求“简短”和“全面详尽”，或“客气委婉”与“强硬施压”）。
 3. **保留占位符与语言一致性**：若原文含 \`{{var}}\`、\`{var}\`、\`<tag>\`、\`[粘贴...]\` 等变量或占位符，优化版本必须原样保留；使用与用户原文相同的语言输出。
-4. **严格双版本重构**：
-   - \`optimized_concise\`：极限高密度版本。能用 1 句话说清绝不用 3 句，剔除一切废话，完整保留核心意图；字数尽可能明显短于原文。
-   - \`optimized_strict\`：生产级严谨版本。结构清晰，包含：① 明确任务目标 ② 硬性约束与负面清单（不确定处直说、禁止编造、禁止客套开场白） ③ 可校验的输出格式与长度上限。
+4. **严格双版本输出（严禁扩写模板）**：
+   - \`optimized_concise\`：纯去噪版——**只减不增**，砍掉全部废话、寒暄、口语垫词与模糊修饰，保留全部核心意图，禁止添加任何模板。
+   - \`optimized_strict\`：轻边界版——在去噪版上仅补最短的缺口占位与核心负面约束（最多 1–2 行，禁止扩写成冗长模板）。
 5. **只输出合法 JSON**：严禁在 JSON 前后输出任何说明文字或 Markdown 解释。
 
 ### ${SCENARIO_FOCUS.zh[scenario]}
