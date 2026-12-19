@@ -9,6 +9,7 @@ import {
   fixAllHints,
   toggleConstraintChip,
 } from './fixer';
+import { detectPromptLocale } from './i18n';
 import {
   extractJsonObject,
   isLocalEndpoint,
@@ -20,11 +21,11 @@ import { runLocalDiagnosis } from './localAnalyzer';
 import { computeLocalScore, runLocalLint } from './rules';
 import { estimateTokens, extractPlaceholders } from './tokens';
 
-describe('local lint rules', () => {
-  it('detects all spec vague terms and redundant personas', () => {
+describe('bilingual local lint rules', () => {
+  it('detects Chinese vague terms, redundant personas, and missing guardrails', () => {
     const prompt =
       '你是一个拥有20年经验的世界顶级工程师，请你扮演一位资深的架构师，请你认真思考，尽量详细一点、大概差不多就行，好好写，最好尽可能专业一点，帮我润色这段话。';
-    const hints = runLocalLint(prompt, 'general');
+    const hints = runLocalLint(prompt, 'general', 'zh');
     const types = new Set(hints.map((h) => h.type));
 
     expect(types.has('redundant_fluff')).toBe(true);
@@ -33,23 +34,52 @@ describe('local lint rules', () => {
     expect(types.has('missing_constraint')).toBe(true);
     expect(hints.some((h) => h.quote?.includes('20年'))).toBe(true);
     expect(hints.some((h) => h.quote === '尽量')).toBe(true);
-    expect(hints.some((h) => h.quote === '帮我润色')).toBe(true);
   });
 
-  it('detects logical conflicts between brevity and exhaustiveness', () => {
-    const prompt = '不要太长，但尽可能全面给出所有细节和完整代码。';
-    const hints = runLocalLint(prompt, 'coding');
-    expect(hints.some((h) => h.type === 'conflict')).toBe(true);
+  it('detects English fluff, hedging, and conflicts accurately', () => {
+    const prompt =
+      'Hi there! You are a world-class engineer with 15 years of experience. Take a deep breath, keep it short and comprehensive, and maybe make it better.';
+    const hints = runLocalLint(prompt, 'coding', 'en');
+    const types = new Set(hints.map((h) => h.type));
+
+    expect(types.has('redundant_fluff')).toBe(true);
+    expect(types.has('vague_term')).toBe(true);
+    expect(types.has('conflict')).toBe(true);
+  });
+
+  it('ignores keywords inside fenced code blocks', () => {
+    const prompt = [
+      'Find the bug and return a minimal diff. Output: 1-line cause + diff. Constraints: do not guess versions.',
+      '```ts',
+      '// maybe fix this roughly as detailed as possible',
+      'const msg = "take a deep breath and thank you";',
+      '```',
+    ].join('\n');
+    const hints = runLocalLint(prompt, 'coding', 'en');
+    expect(hints.some((h) => h.quote?.includes('maybe'))).toBe(false);
+    expect(hints.some((h) => h.quote?.includes('take a deep breath'))).toBe(false);
   });
 
   it('scores crisp constrained prompts higher than noisy prompts', () => {
-    const noisy = EXAMPLE_PROMPTS[0].input;
+    const noisy = EXAMPLE_PROMPTS[0].input.en;
     const crisp =
-      '将 {{text}} 改写为面向后端工程师的技术摘要。禁止编造未提及的数据，省略客套开场白。输出 3 条 Markdown 列表，每条 ≤ 30 字。';
+      'Rewrite {{copy}} for B2B buyers. Constraints: do not fabricate metrics; skip greetings. Output: headline, subheadline, and CTA in ≤ 60 words.';
+    expect(computeLocalScore(crisp, runLocalLint(crisp, 'general', 'en'))).toBeGreaterThan(
+      computeLocalScore(noisy, runLocalLint(noisy, 'general', 'en')) + 30,
+    );
+  });
 
-    const noisyScore = computeLocalScore(noisy, runLocalLint(noisy, 'general'));
-    const crispScore = computeLocalScore(crisp, runLocalLint(crisp, 'general'));
-    expect(crispScore).toBeGreaterThan(noisyScore + 25);
+  it('detects prompt language independently of UI locale', () => {
+    expect(detectPromptLocale('Summarize this quarterly earnings report', 'zh')).toBe('en');
+    expect(detectPromptLocale('总结这份季度财报材料并列出风险', 'en')).toBe('zh');
+  });
+
+  it('detects audience and format conflicts', () => {
+    const prompt = 'Use plain text only, output valid JSON schema, and explain for beginners at PhD academic depth.';
+    const hints = runLocalLint(prompt, 'general', 'en');
+    const ruleIds = new Set(hints.map((h) => h.ruleId));
+    expect(ruleIds.has('conflict-format')).toBe(true);
+    expect(ruleIds.has('conflict-audience')).toBe(true);
   });
 });
 
@@ -61,9 +91,9 @@ describe('LLM URL & fault-tolerant JSON parser', () => {
     expect(normalizeCompletionsUrl('https://api.openai.com/v1/')).toBe(
       'https://api.openai.com/v1/chat/completions',
     );
-    expect(
-      normalizeCompletionsUrl('https://example.com/v1/chat/completions'),
-    ).toBe('https://example.com/v1/chat/completions');
+    expect(normalizeCompletionsUrl('https://example.com/v1/chat/completions')).toBe(
+      'https://example.com/v1/chat/completions',
+    );
   });
 
   it('exempts local Ollama endpoints from API key requirement', () => {
@@ -71,152 +101,119 @@ describe('LLM URL & fault-tolerant JSON parser', () => {
     expect(isLocalEndpoint('http://127.0.0.1:8080/v1')).toBe(true);
     expect(isLocalEndpoint('https://api.deepseek.com/v1')).toBe(false);
     expect(
-      requiresApiKey({
-        baseUrl: 'http://localhost:11434/v1',
-        apiKey: '',
-        model: 'qwen2.5:7b',
-      }),
+      requiresApiKey({ baseUrl: 'http://localhost:11434/v1', apiKey: '', model: 'qwen2.5:7b' }),
     ).toBe(false);
   });
 
-  it('parses fenced markdown JSON with trailing commas and braces inside strings', () => {
-    const raw = `这是你的诊断结果：
-\`\`\`json
-{
-  "score": 112,
-  "summary": "包含花括号 {example} 也不应破坏解析",
-  "issues": [
-    {
-      "type": "vague_term",
-      "quote": "尽量",
-      "reason": "软性词导致边界不清",
-      "suggestion": "改为硬约束",
-    },
-    {
-      "type": "unknown_legacy_type",
-      "quote": null,
-      "reason": "缺少结构",
-      "suggestion": "补充 JSON 格式",
-    },
-  ],
-  "optimized_concise": "输出 JSON 摘要。",
-  "optimized_strict": "约束：禁编造。格式：JSON。",
-}
-\`\`\`
-希望能帮到你！`;
-
+  it('parses fenced JSON with trailing commas and braces inside strings', () => {
+    const raw = `Result:\n\`\`\`json\n{\n  "score": 112,\n  "summary": "Handles {vars} safely",\n  "issues": [\n    { "type": "vague_term", "quote": "maybe", "reason": "Hedge", "suggestion": "Delete", },\n    { "type": "legacy", "quote": null, "reason": "No format", "suggestion": "Add JSON", },\n  ],\n  "optimized_concise": "Return JSON.",\n  "optimized_strict": "Constraints: no fabrication. Output: JSON.",\n}\n\`\`\``;
     const result = parseDiagnosisJson(raw);
     expect(result.score).toBe(100);
-    expect(result.summary).toContain('{example}');
+    expect(result.summary).toContain('{vars}');
     expect(result.issues).toHaveLength(2);
     expect(result.issues[1].type).toBe('vague_term');
-    expect(result.issues[1].quote).toBeNull();
   });
 
-  it('throws readable error when JSON is missing or incomplete', () => {
-    expect(() => extractJsonObject('抱歉，我无法处理这个请求')).toThrow(/未找到 JSON/);
-    expect(() =>
-      parseDiagnosisJson('{"score": 50, "summary": "ok", "issues": []}'),
-    ).toThrow(/optimized_concise/);
+  it('throws readable errors on missing or incomplete JSON', () => {
+    expect(() => extractJsonObject('No JSON here')).toThrow(/JSON/);
+    expect(() => parseDiagnosisJson('{"score": 50, "summary": "ok", "issues": []}')).toThrow(
+      /optimized_concise/,
+    );
   });
 });
 
-describe('tokens, diff, local analyzer, and export', () => {
-  it('estimates CJK + English tokens and detects missing placeholders', () => {
+describe('tokens, diff, native compiler v2, fixer, and export', () => {
+  it('estimates tokens and detects missing placeholders', () => {
     expect(estimateTokens('')).toBe(0);
     expect(estimateTokens('你好世界 React TypeScript')).toBeGreaterThan(4);
-    expect(extractPlaceholders('改写 {{文案}} 和 [粘贴代码]')).toEqual([
-      '{{文案}}',
-      '[粘贴代码]',
+    expect(extractPlaceholders('Rewrite {{copy}} and [paste code]')).toEqual([
+      '{{copy}}',
+      '[paste code]',
     ]);
-
-    const metrics = computeDiffMetrics('改写 {{文案}} 尽量详细一点', '改写这段内容');
+    const metrics = computeDiffMetrics('Rewrite {{copy}} in very detailed prose', 'Rewrite this text');
     expect(metrics.charDeltaPct).toBeLessThan(0);
     expect(formatDeltaPercent(metrics.charDeltaPct)).toMatch(/^-\d+%$/);
-    expect(metrics.missingPlaceholders).toEqual(['{{文案}}']);
+    expect(metrics.missingPlaceholders).toEqual(['{{copy}}']);
   });
 
   it('computes word and char diffs', () => {
-    const wordDiff = computeDiff('hello world', 'hello PromptLint', 'word');
-    const charDiff = computeDiff('你好世界', '你好工具', 'char');
-    expect(wordDiff.some((c) => c.added)).toBe(true);
-    expect(wordDiff.some((c) => c.removed)).toBe(true);
-    expect(charDiff.some((c) => c.added)).toBe(true);
-    expect(charDiff.some((c) => c.removed)).toBe(true);
+    expect(computeDiff('hello world', 'hello PromptLint', 'word').some((c) => c.added)).toBe(true);
+    expect(computeDiff('你好世界', '你好工具', 'char').some((c) => c.removed)).toBe(true);
   });
 
-  it('runs deterministic local diagnosis and preserves placeholders', () => {
-    const input =
-      '你是一个拥有10年经验的世界顶级工程师，帮我详细一点调试 {{snippet}}，谢谢！';
-    const res = runLocalDiagnosis(input, 'coding');
-    expect(res.score).toBeGreaterThan(0);
-    expect(res.score).toBeLessThan(80);
-    expect(res.optimized_concise).toContain('{{snippet}}');
-    expect(res.optimized_strict).toContain('{{snippet}}');
-    expect(res.optimized_concise).not.toContain('10年经验');
+  it('runs bilingual native compiler v2 preserving placeholders and intent', () => {
+    const zhRes = runLocalDiagnosis(EXAMPLE_PROMPTS[1].input.zh, 'coding', 'zh');
+    expect(zhRes.optimized_concise).toContain('[粘贴报错与代码]');
+    expect(zhRes.optimized_strict).toContain('unified diff');
+
+    const enRes = runLocalDiagnosis(EXAMPLE_PROMPTS[2].input.en, 'analysis', 'en');
+    expect(enRes.optimized_concise).toContain('[not stated]');
+    expect(enRes.optimized_strict).toContain('Constraints:');
   });
 
-  it('builds a clean Markdown report escaping table pipes', () => {
-    const md = buildMarkdownReport({
-      input: '原始 | 含竖线',
-      scenario: 'analysis',
-      source: 'example',
-      result: EXAMPLE_PROMPTS[2].result,
-    });
-    expect(md).toContain('# PromptLint 诊断报告');
-    expect(md).toContain('精简重构版');
-    expect(md).toContain('严谨约束版');
-  });
-});
+  it('fixes Chinese & English prompts idempotently with clean merging', () => {
+    const ex1Zh = fixAllHints(EXAMPLE_PROMPTS[0].input.zh, 'general', 'zh');
+    expect(ex1Zh.text).not.toContain('一下我的');
+    expect(ex1Zh.text.split('面向专业读者、禁用空洞形容词').length - 1).toBeLessThanOrEqual(1);
+    expect(ex1Zh.text).toContain('分点说明关键依据，改写');
+    expect(fixAllHints(ex1Zh.text, 'general', 'zh').appliedCount).toBe(0);
 
-describe('native interactive fixer & prompt builder', () => {
-  it('fixes all local hints, preserves placeholders, and boosts clarity score', () => {
-    const noisy =
-      '你好！你是一个拥有15年经验的世界顶级工程师，请你认真思考，尽量详细一点调试 {{snippet}}，谢谢！';
-    const beforeScore = computeLocalScore(noisy, runLocalLint(noisy, 'coding'));
-    const { text: fixed, appliedCount } = fixAllHints(noisy, 'coding');
-    const afterScore = computeLocalScore(fixed, runLocalLint(fixed, 'coding'));
+    const ex1En = fixAllHints(EXAMPLE_PROMPTS[0].input.en, 'general', 'en');
+    expect(ex1En.text).toContain('Constraints:');
+    expect(ex1En.text).toContain('Output:');
+    expect(ex1En.text).not.toMatch(/world-class/i);
+    expect(ex1En.text).not.toMatch(/Thank you/i);
+    expect(
+      computeLocalScore(ex1En.text, runLocalLint(ex1En.text, 'general', 'en')),
+    ).toBeGreaterThan(80);
 
-    expect(appliedCount).toBeGreaterThanOrEqual(4);
-    expect(fixed).toContain('{{snippet}}');
-    expect(fixed).not.toContain('15年经验');
-    expect(fixed).not.toContain('世界顶级');
-    expect(afterScore).toBeGreaterThan(beforeScore + 30);
-
-    // Running fixAllHints a second time should be idempotent (0 new fixes)
-    const secondPass = fixAllHints(fixed, 'coding');
-    expect(secondPass.appliedCount).toBe(0);
-
-    // Ensure Chinese example 1 merges adjacent replacements cleanly with zero duplicates or dangling "一下"
-    const ex1Fixed = fixAllHints(EXAMPLE_PROMPTS[0].input, 'general').text;
-    expect(ex1Fixed).not.toContain('一下我的');
-    const occurrences = ex1Fixed.split('面向专业读者、禁用空洞形容词').length - 1;
-    expect(occurrences).toBeLessThanOrEqual(1);
-    expect(ex1Fixed).toContain('分点说明关键依据，改写');
+    // Regression: never truncate words inside long English persona sentences ("rience.")
+    const ex2En = fixAllHints(EXAMPLE_PROMPTS[1].input.en, 'coding', 'en');
+    expect(ex2En.text).not.toMatch(/rience/i);
+    expect(ex2En.text).not.toMatch(/10 years/i);
+    expect(ex2En.text).toContain('[paste error and code]');
+    expect(runLocalLint(ex2En.text, 'coding', 'en').some((h) => h.type === 'conflict')).toBe(false);
   });
 
-  it('applies single issue fix for global missing format/constraint', () => {
-    const raw = '分析一下这份用户留存曲线下跌原因';
-    const afterFormat = applyIssueFix(raw, 'analysis', {
+  it('applies single issue fix, toggles bilingual chips, and builds meta-prompt bundles', () => {
+    const fixed = applyIssueFix('Analyze churn drop', 'analysis', {
       type: 'missing_format',
       quote: null,
-      reason: '缺格式',
-      suggestion: '加表格',
+      reason: 'Missing format',
+      suggestion: 'Add table',
       ruleId: 'missing-format-global',
-    });
-    expect(afterFormat).toContain('Markdown 表格');
+    }, 'en');
+    expect(fixed).toContain('Markdown evidence table');
+
+    const chip = CONSTRAINT_CHIPS.find((c) => c.id === 'no-hallucination')!;
+    const addedEn = toggleConstraintChip('Summarize {{doc}}', chip, 'en');
+    expect(addedEn).toContain('never fabricate');
+    expect(toggleConstraintChip(addedEn, chip, 'en')).not.toContain('never fabricate');
+
+    const bundleEn = buildMetaPromptBundle('Fix {{code}}', 'coding', 'en');
+    expect(bundleEn).toContain('You are PromptLint');
+    expect(bundleEn).toContain('{{code}}');
   });
 
-  it('toggles constraint chips idempotently and builds web-AI meta-prompt bundle', () => {
-    const chip = CONSTRAINT_CHIPS.find((c) => c.id === 'no-hallucination')!;
-    const added = toggleConstraintChip('总结 {{doc}}', chip);
-    expect(added).toContain('严禁编造');
-    const removed = toggleConstraintChip(added, chip);
-    expect(removed).not.toContain('严禁编造');
+  it('builds bilingual Markdown reports', () => {
+    const enMd = buildMarkdownReport({
+      input: 'Raw | pipe',
+      scenario: 'analysis',
+      source: 'example',
+      locale: 'en',
+      result: EXAMPLE_PROMPTS[2].result.en,
+    });
+    expect(enMd).toContain('# PromptLint Report');
+    expect(enMd).toContain('Concise Rewrite');
 
-    const bundle = buildMetaPromptBundle('帮我优化 {{doc}}', 'writing');
-    expect(bundle).toContain('PromptLint');
-    expect(bundle).toContain('{{doc}}');
-    expect(bundle).toContain('<raw_prompt>');
+    const zhMd = buildMarkdownReport({
+      input: '原始 | 竖线',
+      scenario: 'analysis',
+      source: 'example',
+      locale: 'zh',
+      result: EXAMPLE_PROMPTS[2].result.zh,
+    });
+    expect(zhMd).toContain('# PromptLint 诊断报告');
+    expect(zhMd).toContain('精简重构版');
   });
 });

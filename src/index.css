@@ -3,26 +3,34 @@
 @tailwind utilities;
 
 @layer base {
+  /* Warm archival paper (Light) */
   :root {
-    --surface-0: 246 246 247;
+    --surface-0: 247 245 241;
     --surface-1: 255 255 255;
-    --surface-2: 244 244 245;
-    --surface-3: 232 232 236;
-    --line-rgb: 9 9 11;
-    --ink-primary: 9 9 11;
-    --ink-secondary: 63 63 70;
-    --ink-muted: 113 113 122;
+    --surface-2: 241 239 233;
+    --surface-3: 229 226 219;
+    --line-rgb: 24 24 27;
+    --ink-primary: 24 24 27;
+    --ink-secondary: 82 82 91;
+    --ink-muted: 120 120 126;
+    --accent-sage: 31 122 83;
+    --accent-amber: 180 120 12;
+    --accent-crimson: 196 48 56;
   }
 
+  /* Neutral warm graphite (Dark) */
   html.dark {
-    --surface-0: 9 9 11;
-    --surface-1: 16 16 19;
-    --surface-2: 23 23 27;
-    --surface-3: 34 34 40;
+    --surface-0: 11 11 12;
+    --surface-1: 17 17 19;
+    --surface-2: 23 23 26;
+    --surface-3: 34 34 38;
     --line-rgb: 255 255 255;
-    --ink-primary: 244 244 245;
-    --ink-secondary: 161 161 170;
-    --ink-muted: 113 113 122;
+    --ink-primary: 237 237 239;
+    --ink-secondary: 158 158 166;
+    --ink-muted: 108 108 117;
+    --accent-sage: 72 178 128;
+    --accent-amber: 228 176 76;
+    --accent-crimson: 232 104 110;
   }
 
   html {
@@ -44,44 +52,34 @@
 
 @layer utilities {
   .diff-add {
-    background-color: rgba(16, 185, 129, 0.16);
-    color: #065f46;
-    border-radius: 3px;
-    padding: 0 2px;
+    background-color: rgba(44, 165, 111, 0.14);
+    color: #16653e;
+    border-radius: 2px;
+    padding: 0 1px;
   }
   html.dark .diff-add {
-    background-color: rgba(16, 185, 129, 0.22);
-    color: #6ee7b7;
+    background-color: rgba(72, 178, 128, 0.18);
+    color: #8ee0b5;
   }
 
   .diff-remove {
-    background-color: rgba(244, 63, 94, 0.14);
-    color: #9f1239;
+    background-color: rgba(214, 69, 77, 0.12);
+    color: #9e2329;
     text-decoration: line-through;
-    text-decoration-color: rgba(225, 29, 72, 0.55);
-    border-radius: 3px;
-    padding: 0 2px;
+    text-decoration-color: rgba(196, 48, 56, 0.45);
+    border-radius: 2px;
+    padding: 0 1px;
   }
   html.dark .diff-remove {
-    background-color: rgba(244, 63, 94, 0.22);
-    color: #fda4af;
-    text-decoration-color: rgba(251, 113, 133, 0.65);
-  }
-
-  .bg-dot-grid {
-    background-image: radial-gradient(
-      circle at 1px 1px,
-      rgb(var(--line-rgb) / 0.07) 1px,
-      transparent 0
-    );
-    background-size: 20px 20px;
+    background-color: rgba(232, 104, 110, 0.17);
+    color: #f4a4a8;
+    text-decoration-color: rgba(232, 104, 110, 0.55);
   }
 }
 
-/* Subtle developer-tool scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -89,7 +87,7 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgb(var(--line-rgb) / 0.18);
+  background: rgb(var(--line-rgb) / 0.16);
   border-radius: 999px;
 }
 
@@ -97,10 +95,10 @@
   background: rgb(var(--ink-muted));
 }
 
-@keyframes panelFadeIn {
+@keyframes subtleIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -109,5 +107,5 @@
 }
 
 .animate-panel-in {
-  animation: panelFadeIn 180ms ease-out;
+  animation: subtleIn 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }

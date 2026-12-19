@@ -17,17 +17,20 @@ import {
   formatDeltaPercent,
 } from '../core/diff';
 import { buildMarkdownReport, downloadMarkdownFile } from '../core/export';
+import { UI_COPY } from '../core/i18n';
 import type {
   AnalysisSource,
   DiagnosisResult,
   DiffGranularity,
   DiffLayout,
   DiffTarget,
+  Locale,
   OutputTab,
   Scenario,
 } from '../core/types';
 
 interface OutputPanelProps {
+  locale: Locale;
   originalInput: string;
   scenario: Scenario;
   source: AnalysisSource | null;
@@ -39,6 +42,7 @@ interface OutputPanelProps {
 }
 
 export function OutputPanel({
+  locale,
   originalInput,
   scenario,
   source,
@@ -48,9 +52,12 @@ export function OutputPanel({
   onCopyMetaPrompt,
   onNotify,
 }: OutputPanelProps) {
+  const t = UI_COPY[locale];
   const [activeTab, setActiveTab] = useState<OutputTab>('concise');
   const [diffTarget, setDiffTarget] = useState<DiffTarget>('concise');
-  const [diffGranularity, setDiffGranularity] = useState<DiffGranularity>('char');
+  const [diffGranularity, setDiffGranularity] = useState<DiffGranularity>(
+    locale === 'en' ? 'word' : 'char',
+  );
   const [diffLayout, setDiffLayout] = useState<DiffLayout>('unified');
   const [copiedKey, setCopiedKey] = useState<'main' | 'md' | null>(null);
 
@@ -92,10 +99,10 @@ export function OutputPanel({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      onNotify(`已复制${label}`);
-      window.setTimeout(() => setCopiedKey(null), 1600);
+      onNotify(t.toasts.copiedItem(label));
+      window.setTimeout(() => setCopiedKey(null), 1500);
     } catch {
-      onNotify('复制失败', '浏览器未授予剪贴板权限，请手动选中文本复制。');
+      onNotify(t.toasts.copyFailed, t.toasts.copyFailedDetail);
     }
   };
 
@@ -105,11 +112,13 @@ export function OutputPanel({
       scenario,
       source,
       model,
+      locale,
       result,
     });
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    downloadMarkdownFile(`promptlint-report-${stamp}.md`, md);
-    onNotify('已导出 Markdown 报告', `promptlint-report-${stamp}.md`);
+    const filename = `promptlint-${stamp}.md`;
+    downloadMarkdownFile(filename, md);
+    onNotify(t.toasts.exportedMd, filename);
   };
 
   const handleCopyMarkdown = () => {
@@ -118,44 +127,41 @@ export function OutputPanel({
       scenario,
       source,
       model,
+      locale,
       result,
     });
-    void handleCopy(md, 'md', ' Markdown 报告');
+    void handleCopy(md, 'md', ' Markdown');
   };
 
-  const deltaColor =
+  const deltaTone =
     activeMetrics.charDeltaPct < 0
-      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+      ? 'text-accent-sage'
       : activeMetrics.charDeltaPct > 0
-        ? 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-        : 'border-line-subtle bg-surface-2 text-ink-secondary';
+        ? 'text-accent-amber'
+        : 'text-ink-secondary';
 
   const tabs: Array<{ id: OutputTab; label: string; hint?: string }> = [
     {
       id: 'concise',
-      label: '精简重构版',
+      label: t.tabConcise,
       hint: conciseMetrics ? formatDeltaPercent(conciseMetrics.charDeltaPct) : undefined,
     },
     {
       id: 'strict',
-      label: '严谨约束版',
+      label: t.tabStrict,
       hint: strictMetrics ? formatDeltaPercent(strictMetrics.charDeltaPct) : undefined,
     },
     {
       id: 'diff',
-      label: 'Diff 对比',
+      label: t.tabDiff,
     },
   ];
 
   return (
-    <section className="animate-panel-in flex flex-col rounded-xl border border-line-subtle bg-surface-1 shadow-sm">
-      {/* Tab Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-3 py-2.5">
-        <div
-          className="inline-flex rounded-lg border border-line-subtle bg-surface-2/80 p-0.5"
-          role="tablist"
-          aria-label="输出结果视图"
-        >
+    <section className="animate-panel-in flex flex-1 flex-col">
+      {/* Single-row clean underline Tab Bar + tight Utility Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-4 sm:px-6">
+        <div className="flex items-center gap-5" role="tablist">
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -165,73 +171,73 @@ export function OutputPanel({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`relative inline-flex items-center gap-1.5 py-3 text-xs transition ${
                   active
-                    ? 'bg-surface-1 text-ink-primary shadow-sm'
+                    ? 'font-medium text-ink-primary'
                     : 'text-ink-muted hover:text-ink-primary'
                 }`}
               >
                 <span>{tab.label}</span>
                 {tab.hint && (
                   <span
-                    className={`font-mono text-[10px] ${
-                      tab.hint.startsWith('-')
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-400'
+                    className={`font-mono text-[10px] tabular-nums ${
+                      tab.hint.startsWith('-') ? 'text-accent-sage' : 'text-ink-muted'
                     }`}
                   >
                     {tab.hint}
                   </span>
+                )}
+                {active && (
+                  <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-ink-primary" />
                 )}
               </button>
             );
           })}
         </div>
 
-        {/* Utility Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1 py-1.5">
           <button
             type="button"
             onClick={onCopyMetaPrompt}
-            title="打包 PromptLint 诊断指令与原文，免 API Key 直接粘到 ChatGPT / DeepSeek / Claude / Gemini 网页版"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-line-subtle bg-surface-2/70 px-2 text-[11px] font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
+            title={t.copyWebAiTitle}
+            className="inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
           >
-            <Send className="h-3 w-3 text-emerald-500" />
-            <span className="hidden sm:inline">给网页 AI</span>
+            <Send className="h-3 w-3" />
+            <span className="hidden md:inline">{t.sendWebAi}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onApplyToInput(currentText)}
-            title="将此优化版本回填到左侧输入框，再次检验评分"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-line-subtle bg-surface-2/70 px-2 text-[11px] font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
+            title={t.applyBackTitle}
+            className="inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
           >
             <RotateCcw className="h-3 w-3" />
-            <span className="hidden sm:inline">回填重测</span>
+            <span className="hidden md:inline">{t.applyBack}</span>
           </button>
 
           <button
             type="button"
             onClick={handleCopyMarkdown}
-            title="复制完整 Markdown 诊断报告"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-line-subtle bg-surface-2/70 px-2 text-[11px] font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
+            title={t.copyMdTitle}
+            className="inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
           >
             {copiedKey === 'md' ? (
-              <Check className="h-3 w-3 text-emerald-500" />
+              <Check className="h-3 w-3 text-accent-sage" />
             ) : (
               <FileText className="h-3 w-3" />
             )}
-            <span className="hidden sm:inline">复制 MD</span>
+            <span className="hidden lg:inline">{t.copyMd}</span>
           </button>
 
           <button
             type="button"
             onClick={handleExportMarkdown}
-            title="下载完整 .md 诊断报告"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-line-subtle bg-surface-2/70 px-2 text-[11px] font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
+            title={t.exportMdTitle}
+            className="inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
           >
             <Download className="h-3 w-3" />
-            <span className="hidden sm:inline">导出报告</span>
+            <span className="hidden lg:inline">{t.exportMd}</span>
           </button>
 
           <button
@@ -241,41 +247,39 @@ export function OutputPanel({
                 currentText,
                 'main',
                 activeTab === 'strict' || (activeTab === 'diff' && diffTarget === 'strict')
-                  ? '严谨约束版'
-                  : '精简重构版',
+                  ? t.tabStrict
+                  : t.tabConcise,
               )
             }
-            className="inline-flex h-7 items-center gap-1 rounded-md bg-ink-primary px-2.5 text-[11px] font-medium text-surface-1 transition hover:opacity-90"
+            className="ml-1 inline-flex h-7 items-center gap-1 rounded-md bg-ink-primary px-2.5 text-[11px] font-medium text-surface-1 transition hover:opacity-90"
           >
             {copiedKey === 'main' ? (
               <Check className="h-3 w-3" />
             ) : (
               <Copy className="h-3 w-3" />
             )}
-            {copiedKey === 'main' ? '已复制' : '复制'}
+            {copiedKey === 'main' ? t.copied : t.copy}
           </button>
         </div>
       </div>
 
-      {/* Metrics Strip (always visible; extra pronounced in Diff view) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface-2/35 px-4 py-2 font-mono text-[11px]">
-        <div className="flex flex-wrap items-center gap-2 text-ink-secondary">
+      {/* Metrics Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface-2/35 px-4 py-2 font-mono text-[11px] text-ink-muted sm:px-6 tabular-nums">
+        <div className="flex flex-wrap items-center gap-2">
           <span>
-            原文 <strong className="text-ink-primary">{activeMetrics.originalChars}</strong> 字符
+            {t.origLabel} <strong className="text-ink-primary">{activeMetrics.originalChars}</strong> {t.chars}
           </span>
-          <ArrowRight className="h-3 w-3 text-ink-muted" />
+          <ArrowRight className="h-3 w-3 opacity-50" />
           <span>
-            优化后 <strong className="text-ink-primary">{activeMetrics.optimizedChars}</strong> 字符
+            {t.optLabel} <strong className="text-ink-primary">{activeMetrics.optimizedChars}</strong> {t.chars}
           </span>
-          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${deltaColor}`}>
+          <span className={`font-semibold ${deltaTone}`}>
             {formatDeltaPercent(activeMetrics.charDeltaPct)}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 text-ink-muted">
-          <span>
-            ≈ {activeMetrics.originalTokens} → {activeMetrics.optimizedTokens} Token
-          </span>
+        <div>
+          ~{activeMetrics.originalTokens} → {activeMetrics.optimizedTokens} {t.estTokens}{' '}
           <span className="opacity-70">
             ({formatDeltaPercent(activeMetrics.tokenDeltaPct)})
           </span>
@@ -284,83 +288,82 @@ export function OutputPanel({
 
       {/* Placeholder preservation alert */}
       {activeMetrics.missingPlaceholders.length > 0 && (
-        <div className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+        <div className="mx-4 mt-4 flex items-start gap-2 rounded-md border border-accent-amber/30 bg-accent-amber/[0.08] px-3 py-2 text-xs text-accent-amber sm:mx-6">
           <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <div>
-            检测到原文中的占位符未在新版本中完整保留：
-            <span className="ml-1 font-mono font-medium">
-              {activeMetrics.missingPlaceholders.join('、')}
-            </span>
+            {t.placeholderWarn}{' '}
+            <code className="font-mono font-medium">
+              {activeMetrics.missingPlaceholders.join(', ')}
+            </code>
           </div>
         </div>
       )}
 
-      {/* Body */}
-      <div className="p-4">
+      {/* Content Area */}
+      <div className="px-4 py-5 sm:px-6">
         {activeTab === 'diff' ? (
-          <div className="space-y-3">
-            {/* Diff Toolbar */}
+          <div className="space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-ink-muted">对比目标:</span>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <span className="text-ink-muted">{t.diffTarget}:</span>
                 <button
                   type="button"
                   onClick={() => setDiffTarget('concise')}
-                  className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                  className={`rounded px-2 py-0.5 transition ${
                     diffTarget === 'concise'
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                      : 'border-line-subtle bg-surface-2/60 text-ink-secondary hover:text-ink-primary'
+                      ? 'bg-surface-2 font-medium text-ink-primary'
+                      : 'text-ink-muted hover:text-ink-primary'
                   }`}
                 >
-                  精简版 ({formatDeltaPercent(conciseMetrics?.charDeltaPct ?? 0)})
+                  {t.diffConcise} ({formatDeltaPercent(conciseMetrics?.charDeltaPct ?? 0)})
                 </button>
                 <button
                   type="button"
                   onClick={() => setDiffTarget('strict')}
-                  className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                  className={`rounded px-2 py-0.5 transition ${
                     diffTarget === 'strict'
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                      : 'border-line-subtle bg-surface-2/60 text-ink-secondary hover:text-ink-primary'
+                      ? 'bg-surface-2 font-medium text-ink-primary'
+                      : 'text-ink-muted hover:text-ink-primary'
                   }`}
                 >
-                  严谨版 ({formatDeltaPercent(strictMetrics?.charDeltaPct ?? 0)})
+                  {t.diffStrict} ({formatDeltaPercent(strictMetrics?.charDeltaPct ?? 0)})
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <div className="inline-flex rounded-md border border-line-subtle bg-surface-2 p-0.5 text-[11px]">
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded border border-line-subtle p-0.5 text-[11px]">
                   <button
                     type="button"
                     onClick={() => setDiffGranularity('word')}
                     className={`rounded px-1.5 py-0.5 transition ${
                       diffGranularity === 'word'
-                        ? 'bg-surface-1 font-medium text-ink-primary shadow-sm'
+                        ? 'bg-surface-2 font-medium text-ink-primary'
                         : 'text-ink-muted'
                     }`}
                   >
-                    词级
+                    {t.granWord}
                   </button>
                   <button
                     type="button"
                     onClick={() => setDiffGranularity('char')}
                     className={`rounded px-1.5 py-0.5 transition ${
                       diffGranularity === 'char'
-                        ? 'bg-surface-1 font-medium text-ink-primary shadow-sm'
+                        ? 'bg-surface-2 font-medium text-ink-primary'
                         : 'text-ink-muted'
                     }`}
                   >
-                    字符级
+                    {t.granChar}
                   </button>
                 </div>
 
-                <div className="inline-flex rounded-md border border-line-subtle bg-surface-2 p-0.5">
+                <div className="inline-flex rounded border border-line-subtle p-0.5">
                   <button
                     type="button"
                     onClick={() => setDiffLayout('unified')}
-                    title="行内统一视图"
+                    title={t.layoutUnified}
                     className={`rounded p-1 transition ${
                       diffLayout === 'unified'
-                        ? 'bg-surface-1 text-ink-primary shadow-sm'
+                        ? 'bg-surface-2 text-ink-primary'
                         : 'text-ink-muted'
                     }`}
                   >
@@ -369,10 +372,10 @@ export function OutputPanel({
                   <button
                     type="button"
                     onClick={() => setDiffLayout('split')}
-                    title="左右并排对比"
+                    title={t.layoutSplit}
                     className={`rounded p-1 transition ${
                       diffLayout === 'split'
-                        ? 'bg-surface-1 text-ink-primary shadow-sm'
+                        ? 'bg-surface-2 text-ink-primary'
                         : 'text-ink-muted'
                     }`}
                   >
@@ -383,7 +386,7 @@ export function OutputPanel({
             </div>
 
             {diffLayout === 'unified' ? (
-              <div className="rounded-lg border border-line-subtle bg-surface-2/60 p-4 font-mono text-[13px] leading-[1.85] text-ink-primary whitespace-pre-wrap break-words">
+              <div className="rounded-lg border border-line-subtle bg-surface-2/45 p-4 font-mono text-[13px] leading-[1.85] text-ink-primary whitespace-pre-wrap break-words">
                 {diffChanges.map((part, idx) => {
                   if (part.added) {
                     return (
@@ -404,10 +407,10 @@ export function OutputPanel({
               </div>
             ) : (
               <div className="grid gap-3 md:grid-cols-2">
-                <div className="rounded-lg border border-line-subtle bg-surface-2/60 p-3.5">
-                  <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                    <span>原始 Prompt</span>
-                    <span>{activeMetrics.originalChars} chars</span>
+                <div className="rounded-lg border border-line-subtle bg-surface-2/45 p-4">
+                  <div className="mb-2 flex items-center justify-between font-mono text-[10px] tracking-wider text-ink-muted">
+                    <span>{t.originalPromptCap}</span>
+                    <span>{activeMetrics.originalChars}</span>
                   </div>
                   <div className="font-mono text-[12.5px] leading-[1.8] text-ink-primary whitespace-pre-wrap break-words">
                     {diffChanges
@@ -424,10 +427,10 @@ export function OutputPanel({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-line-subtle bg-surface-2/60 p-3.5">
-                  <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                    <span>{diffTarget === 'concise' ? '精简重构版' : '严谨约束版'}</span>
-                    <span>{activeMetrics.optimizedChars} chars</span>
+                <div className="rounded-lg border border-line-subtle bg-surface-2/45 p-4">
+                  <div className="mb-2 flex items-center justify-between font-mono text-[10px] tracking-wider text-ink-muted">
+                    <span>{diffTarget === 'concise' ? t.conciseCap : t.strictCap}</span>
+                    <span>{activeMetrics.optimizedChars}</span>
                   </div>
                   <div className="font-mono text-[12.5px] leading-[1.8] text-ink-primary whitespace-pre-wrap break-words">
                     {diffChanges
@@ -448,23 +451,21 @@ export function OutputPanel({
 
             <div className="flex items-center gap-4 text-[11px] text-ink-muted">
               <span className="inline-flex items-center gap-1.5">
-                <span className="diff-remove px-1.5 py-0 font-mono text-[10px]">删减</span>
-                去除的冗余与模糊表达
+                <span className="diff-remove px-1.5 font-mono text-[10px]">−</span>
+                {t.diffRemovedLabel}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="diff-add px-1.5 py-0 font-mono text-[10px]">新增</span>
-                补全的边界与输出格式
+                <span className="diff-add px-1.5 font-mono text-[10px]">+</span>
+                {t.diffAddedLabel}
               </span>
             </div>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <p className="text-xs text-ink-muted">
-              {activeTab === 'concise'
-                ? '高信息密度版本：保留全部核心意图，最大化删除冗余噪音，适合日常高频直聊。'
-                : '生产级严谨版本：明确任务边界、禁止幻觉/迎合/客套废话与结构化输出，适合复杂工作流与 API 调用。'}
+              {activeTab === 'concise' ? t.conciseHint : t.strictHint}
             </p>
-            <pre className="overflow-x-auto rounded-lg border border-line-subtle bg-surface-2/60 p-4 font-mono text-[13px] leading-[1.75] text-ink-primary whitespace-pre-wrap break-words">
+            <pre className="overflow-x-auto rounded-lg border border-line-subtle bg-surface-2/45 p-4 font-mono text-[13px] leading-[1.8] text-ink-primary whitespace-pre-wrap break-words">
               {currentText}
             </pre>
           </div>

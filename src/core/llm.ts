@@ -1,9 +1,11 @@
+import { detectPromptLocale } from './i18n';
 import { buildSystemPrompt, buildUserPrompt } from './prompts';
 import type {
   AnalysisUsage,
   ApiConfig,
   DiagnosisResult,
   IssueType,
+  Locale,
   PromptIssue,
   Scenario,
 } from './types';
@@ -284,6 +286,7 @@ export interface DiagnoseOptions {
   prompt: string;
   scenario: Scenario;
   config: ApiConfig;
+  locale?: Locale;
   signal?: AbortSignal;
   timeoutMs?: number;
 }
@@ -383,13 +386,15 @@ export async function diagnoseWithLLM({
   prompt,
   scenario,
   config,
+  locale = 'zh',
   signal: callerSignal,
   timeoutMs = 60_000,
 }: DiagnoseOptions): Promise<DiagnoseResponse> {
+  const promptLocale = detectPromptLocale(prompt, locale);
   const url = normalizeCompletionsUrl(config.baseUrl);
   const model = config.model.trim();
   if (!model) {
-    throw new Error('Model 名称不能为空，请在设置中填写模型 ID。');
+    throw new Error(locale === 'en' ? 'Model name is required.' : 'Model 名称不能为空，请在设置中填写模型 ID。');
   }
   if (requiresApiKey(config) && !config.apiKey.trim()) {
     throw new Error('MISSING_API_KEY');
@@ -403,8 +408,8 @@ export async function diagnoseWithLLM({
       model,
       temperature: 0.2,
       messages: [
-        { role: 'system', content: buildSystemPrompt(scenario) },
-        { role: 'user', content: buildUserPrompt(prompt, scenario) },
+        { role: 'system', content: buildSystemPrompt(scenario, promptLocale) },
+        { role: 'user', content: buildUserPrompt(prompt, scenario, promptLocale) },
       ],
     };
 

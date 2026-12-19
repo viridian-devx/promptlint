@@ -1,26 +1,28 @@
+export type Locale = 'zh' | 'en';
+
 export type Scenario = 'general' | 'coding' | 'analysis' | 'writing';
 
 export type IssueType =
-  | 'vague_term'          // 模糊词（如：尽量、详细、好好）
-  | 'redundant_fluff'     // 冗余废话/无意义专家人设
-  | 'missing_constraint'  // 缺少负面约束/防幻觉/防迎合要求
-  | 'missing_format'      // 未指定输出结构或长度
-  | 'conflict';           // 指令内部逻辑冲突
+  | 'vague_term'          // 模糊词 / Vague qualifiers
+  | 'redundant_fluff'     // 冗余废话 / Redundant persona & filler
+  | 'missing_constraint'  // 缺少边界或防幻觉约束 / Missing guardrails
+  | 'missing_format'      // 未指定输出结构或长度 / Missing format or length
+  | 'conflict';           // 指令内部逻辑冲突 / Contradictory instructions
 
 export interface PromptIssue {
   type: IssueType;
-  quote: string | null;   // 原文中触发问题的片段，全局缺失时为 null
-  reason: string;         // 问题诊断原因（简明犀利，不超过 40 字）
-  suggestion: string;     // 具体修改建议
-  ruleId?: string;        // 仅本地引擎/可修复项附带的规则标识（不影响 LLM JSON）
+  quote: string | null;   // Offending snippet from original input, or null if global
+  reason: string;         // Concise diagnosis reason
+  suggestion: string;     // Concrete actionable fix
+  ruleId?: string;        // Local engine rule ID for deterministic fixing
 }
 
 export interface DiagnosisResult {
-  score: number;              // 0-100 提示词清晰度评分
-  summary: string;            // 一句话总评
+  score: number;              // 0-100 clarity score
+  summary: string;            // Single-line verdict
   issues: PromptIssue[];
-  optimized_concise: string;  // 精简重构版（高信息密度，尽可能缩短）
-  optimized_strict: string;   // 严谨约束版（明确边界、禁止废话、防偷懒/幻觉）
+  optimized_concise: string;  // High-density concise rewrite
+  optimized_strict: string;   // Strict constrained specification
 }
 
 export interface ApiConfig {
@@ -68,11 +70,11 @@ export interface LocalHint {
 
 export interface ExamplePrompt {
   id: string;
-  title: string;
-  tag: string;
+  title: Record<Locale, string>;
+  tag: Record<Locale, string>;
   scenario: Scenario;
-  input: string;
-  result: DiagnosisResult;
+  input: Record<Locale, string>;
+  result: Record<Locale, DiagnosisResult>;
 }
 
 export interface CompareEntry {
@@ -94,91 +96,53 @@ export type DiffTarget = 'concise' | 'strict';
 export type DiffGranularity = 'word' | 'char';
 export type DiffLayout = 'unified' | 'split';
 
-export const SCENARIO_META: Record<
-  Scenario,
-  { label: string; shortLabel: string; description: string }
-> = {
-  general: {
-    label: '通用问答',
-    shortLabel: '通用',
-    description: '口语提问、头脑风暴、信息检索',
-  },
-  coding: {
-    label: '代码开发',
-    shortLabel: '代码',
-    description: '调试排错、重构审查、接口实现',
-  },
-  analysis: {
-    label: '分析总结',
-    shortLabel: '分析',
-    description: '长文提炼、报告研判、数据对比',
-  },
-  writing: {
-    label: '写作润色',
-    shortLabel: '写作',
-    description: '商务邮件、文案表达、结构改写',
-  },
-};
-
-export const ISSUE_TYPE_META: Record<
+export const ISSUE_TYPE_STYLE: Record<
   IssueType,
   {
-    label: string;
-    shortLabel: string;
+    textClass: string;
     badgeClass: string;
-    borderClass: string;
     dotClass: string;
-    hintClass: string;
+    chipClass: string;
   }
 > = {
-  vague_term: {
-    label: '模糊词',
-    shortLabel: '模糊',
+  conflict: {
+    textClass: 'text-[#c9373d] dark:text-[#f27c80]',
     badgeClass:
-      'bg-amber-500/10 text-amber-700 border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
-    borderClass: 'border-l-amber-500',
-    dotClass: 'bg-amber-500 dark:bg-amber-400',
-    hintClass:
-      'bg-amber-500/10 text-amber-700 border-amber-500/25 hover:bg-amber-500/15 dark:text-amber-300',
+      'border-[#e5484d]/25 bg-[#e5484d]/[0.08] text-[#b4292e] dark:text-[#f58a8d]',
+    dotClass: 'bg-[#e5484d]',
+    chipClass:
+      'border-[#e5484d]/20 bg-[#e5484d]/[0.06] text-[#a5282c] hover:bg-[#e5484d]/[0.12] dark:text-[#f5979a]',
+  },
+  vague_term: {
+    textClass: 'text-[#9e6a03] dark:text-[#e9bd5c]',
+    badgeClass:
+      'border-[#d99b1e]/30 bg-[#d99b1e]/[0.08] text-[#8a5b00] dark:text-[#ecc368]',
+    dotClass: 'bg-[#d99b1e]',
+    chipClass:
+      'border-[#d99b1e]/25 bg-[#d99b1e]/[0.06] text-[#825600] hover:bg-[#d99b1e]/[0.12] dark:text-[#ecc977]',
   },
   redundant_fluff: {
-    label: '冗余废话',
-    shortLabel: '冗余',
+    textClass: 'text-[#555cc9] dark:text-[#a4acf8]',
     badgeClass:
-      'bg-violet-500/10 text-violet-700 border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30',
-    borderClass: 'border-l-violet-500',
-    dotClass: 'bg-violet-500 dark:bg-violet-400',
-    hintClass:
-      'bg-violet-500/10 text-violet-700 border-violet-500/25 hover:bg-violet-500/15 dark:text-violet-300',
+      'border-[#6e77df]/28 bg-[#6e77df]/[0.08] text-[#454cb5] dark:text-[#abb2f9]',
+    dotClass: 'bg-[#6e77df]',
+    chipClass:
+      'border-[#6e77df]/22 bg-[#6e77df]/[0.06] text-[#4349ad] hover:bg-[#6e77df]/[0.12] dark:text-[#b4bbfa]',
   },
   missing_constraint: {
-    label: '缺失约束',
-    shortLabel: '约束',
+    textClass: 'text-[#b44c2e] dark:text-[#f0a084]',
     badgeClass:
-      'bg-orange-500/10 text-orange-700 border-orange-500/30 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30',
-    borderClass: 'border-l-orange-500',
-    dotClass: 'bg-orange-500 dark:bg-orange-400',
-    hintClass:
-      'bg-orange-500/10 text-orange-700 border-orange-500/25 hover:bg-orange-500/15 dark:text-orange-300',
+      'border-[#d96b47]/28 bg-[#d96b47]/[0.08] text-[#a44124] dark:text-[#f0a68b]',
+    dotClass: 'bg-[#d96b47]',
+    chipClass:
+      'border-[#d96b47]/22 bg-[#d96b47]/[0.06] text-[#9b3d22] hover:bg-[#d96b47]/[0.12] dark:text-[#f2ae96]',
   },
   missing_format: {
-    label: '缺失格式',
-    shortLabel: '格式',
+    textClass: 'text-[#2b6cb0] dark:text-[#86bcf5]',
     badgeClass:
-      'bg-sky-500/10 text-sky-700 border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30',
-    borderClass: 'border-l-sky-500',
-    dotClass: 'bg-sky-500 dark:bg-sky-400',
-    hintClass:
-      'bg-sky-500/10 text-sky-700 border-sky-500/25 hover:bg-sky-500/15 dark:text-sky-300',
-  },
-  conflict: {
-    label: '逻辑冲突',
-    shortLabel: '冲突',
-    badgeClass:
-      'bg-rose-500/10 text-rose-700 border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30',
-    borderClass: 'border-l-rose-500',
-    dotClass: 'bg-rose-500 dark:bg-rose-400',
-    hintClass:
-      'bg-rose-500/10 text-rose-700 border-rose-500/25 hover:bg-rose-500/15 dark:text-rose-300',
+      'border-[#3b82d6]/28 bg-[#3b82d6]/[0.08] text-[#235d99] dark:text-[#8fc1f6]',
+    dotClass: 'bg-[#3b82d6]',
+    chipClass:
+      'border-[#3b82d6]/22 bg-[#3b82d6]/[0.06] text-[#225891] hover:bg-[#3b82d6]/[0.12] dark:text-[#98c6f7]',
   },
 };

@@ -2,15 +2,18 @@ import {
   GitCompareArrows,
   Github,
   History,
+  Languages,
   Moon,
-  Settings,
+  Settings2,
   Sun,
-  TerminalSquare,
 } from 'lucide-react';
 import { EXAMPLE_PROMPTS } from '../core/examples';
-import type { ExamplePrompt, ThemeMode } from '../core/types';
+import { UI_COPY } from '../core/i18n';
+import type { ExamplePrompt, Locale, ThemeMode } from '../core/types';
 
 interface HeaderProps {
+  locale: Locale;
+  onToggleLocale: () => void;
   activeExampleId: string | null;
   onSelectExample: (example: ExamplePrompt) => void;
   hasApiReady: boolean;
@@ -24,6 +27,8 @@ interface HeaderProps {
 }
 
 export function Header({
+  locale,
+  onToggleLocale,
   activeExampleId,
   onSelectExample,
   hasApiReady,
@@ -35,69 +40,94 @@ export function Header({
   onOpenCompare,
   onOpenSettings,
 }: HeaderProps) {
+  const t = UI_COPY[locale];
+
   return (
-    <header className="sticky top-0 z-30 border-b border-line-subtle bg-surface-1/85 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-[1480px] items-center justify-between gap-3 px-4 sm:px-6">
+    <header className="sticky top-0 z-30 border-b border-line-subtle bg-surface-1/90 backdrop-blur-md">
+      <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-5">
         {/* Brand */}
-        <div className="flex shrink-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-line-strong bg-surface-2 text-emerald-500 shadow-sm">
-            <TerminalSquare className="h-4 w-4" />
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="font-mono text-sm font-semibold tracking-tight text-ink-primary">
+        <div className="flex shrink-0 items-center gap-3">
+          <div className="flex items-center gap-2">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className="text-ink-primary"
+            >
+              <rect
+                x="2"
+                y="2"
+                width="20"
+                height="20"
+                rx="5"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeOpacity="0.28"
+              />
+              <path
+                d="M7 8h10M7 12h6M7 16h8"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <circle cx="17.5" cy="14" r="2.2" fill="rgb(var(--accent-sage))" />
+            </svg>
+            <span className="font-mono text-[13px] font-semibold tracking-tight text-ink-primary">
               PromptLint
             </span>
-            <span className="hidden rounded border border-line-subtle bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted sm:inline-block">
-              v0.1
-            </span>
           </div>
+
+          <span className="hidden h-4 w-px bg-line-subtle xl:inline-block" />
+
+          {/* Minimal inline example tabs (desktop) */}
+          <nav
+            aria-label={t.headerExamples}
+            className="hidden items-center gap-0.5 xl:flex"
+          >
+            {EXAMPLE_PROMPTS.map((ex) => {
+              const active = activeExampleId === ex.id;
+              return (
+                <button
+                  key={ex.id}
+                  type="button"
+                  onClick={() => onSelectExample(ex)}
+                  className={`rounded-md px-2.5 py-1 text-xs transition ${
+                    active
+                      ? 'bg-surface-2 font-medium text-ink-primary'
+                      : 'text-ink-muted hover:bg-surface-2/60 hover:text-ink-primary'
+                  }`}
+                >
+                  {ex.title[locale]}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        {/* Built-in example quick switcher (desktop) */}
-        <div className="hidden min-w-0 items-center gap-1.5 xl:flex">
-          <span className="mr-1 text-xs text-ink-muted">演示样例:</span>
-          {EXAMPLE_PROMPTS.map((ex) => {
-            const isActive = activeExampleId === ex.id;
-            return (
-              <button
-                key={ex.id}
-                type="button"
-                onClick={() => onSelectExample(ex)}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                  isActive
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                    : 'border-line-subtle bg-surface-2/60 text-ink-secondary hover:border-line-strong hover:text-ink-primary'
-                }`}
-              >
-                <span className="font-mono text-[10px] opacity-65">{ex.tag}</span>
-                <span>{ex.title}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Actions */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        {/* Right Controls */}
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={onOpenCompare}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-subtle bg-surface-2/70 px-2.5 text-xs font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
-            title="多模型对比诊断"
+            title={t.compareTitle}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
           >
             <GitCompareArrows className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">多模型对比</span>
+            <span className="hidden sm:inline">{t.compare}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenHistory}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-subtle bg-surface-2/70 px-2.5 text-xs font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
-            title="历史记录（最近 10 条）"
+            title={t.historyTitle}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
           >
             <History className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">历史</span>
+            <span className="hidden sm:inline">{t.history}</span>
             {historyCount > 0 && (
-              <span className="rounded bg-surface-3 px-1 font-mono text-[10px] text-ink-secondary">
+              <span className="font-mono text-[10px] text-ink-muted tabular-nums">
                 {historyCount}
               </span>
             )}
@@ -106,26 +136,38 @@ export function Header({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-subtle bg-surface-2/70 px-2.5 text-xs font-medium text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
-            title="API 端点设置 (BYOK)"
+            title={t.settingsTitle}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line-subtle px-2 text-xs text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                hasApiReady ? 'bg-emerald-500' : 'bg-amber-500'
+                hasApiReady ? 'bg-accent-sage' : 'bg-ink-muted/60'
               }`}
             />
-            <Settings className="h-3.5 w-3.5" />
-            <span className="hidden max-w-[120px] truncate font-mono text-[11px] md:inline">
-              {hasApiReady ? activeModel : '未配 Key'}
+            <Settings2 className="h-3.5 w-3.5" />
+            <span className="hidden max-w-[110px] truncate font-mono text-[11px] md:inline">
+              {hasApiReady ? activeModel : t.noKey}
             </span>
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-line-subtle" />
+
+          <button
+            type="button"
+            onClick={onToggleLocale}
+            title={t.langSwitchTitle}
+            className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-mono text-[11px] font-medium text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
+          >
+            <Languages className="h-3.5 w-3.5" />
+            <span>{t.langSwitchLabel}</span>
           </button>
 
           <button
             type="button"
             onClick={onToggleTheme}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line-subtle bg-surface-2/70 text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
-            aria-label={theme === 'dark' ? '切换为浅色模式' : '切换为深色模式'}
-            title={theme === 'dark' ? '浅色模式' : '深色模式'}
+            aria-label={theme === 'dark' ? t.themeToLight : t.themeToDark}
+            title={theme === 'dark' ? t.themeToLight : t.themeToDark}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
           >
             {theme === 'dark' ? (
               <Sun className="h-3.5 w-3.5" />
@@ -138,9 +180,9 @@ export function Header({
             href="https://github.com/Eric-gui-1/promptlint"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line-subtle bg-surface-2/70 text-ink-secondary transition hover:border-line-strong hover:text-ink-primary"
-            aria-label="GitHub 仓库"
-            title="GitHub 仓库"
+            aria-label={t.githubLabel}
+            title={t.githubLabel}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
           >
             <Github className="h-3.5 w-3.5" />
           </a>

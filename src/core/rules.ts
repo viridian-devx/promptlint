@@ -1,145 +1,316 @@
-import type { IssueType, LocalHint, Scenario } from './types';
+import { detectPromptLocale } from './i18n';
+import type { IssueType, Locale, LocalHint, Scenario } from './types';
 
 interface RegexRule {
   id: string;
   type: IssueType;
   pattern: RegExp;
-  label: string;
-  reason: string;
-  suggestion: string;
+  label: Record<Locale, string>;
+  reason: Record<Locale, string>;
+  suggestion: Record<Locale, string>;
 }
 
 const PHRASE_RULES: RegexRule[] = [
-  // ---- Spec-mandated redundant persona / filler rules ----
+  // ---- Redundant fluff & fake personas (ZH) ----
   {
     id: 'persona-years-zh',
     type: 'redundant_fluff',
-    pattern: /你是一个(?:拥有)?\s*\d+\s*年(?:以上)?经验的[^，。；\n]{0,16}/g,
-    label: '冗余专家人设',
-    reason: '虚构从业年限不增加知识密度，纯消耗上下文。',
-    suggestion: '删除年限修饰，直接描述目标读者、领域约束与验收标准。',
+    pattern: /你是一个(?:拥有)?\s*\d+\s*年(?:以上)?经验的[^，。；\n]{0,18}|拥有\s*\d+\s*年(?:以上)?(?:实战|工作|行业)?经验的[^，。；\n]{0,14}/g,
+    label: { zh: '冗余年限人设', en: 'Fake years persona' },
+    reason: {
+      zh: '虚构从业年限不增加信息密度，纯消耗上下文。',
+      en: 'Inflated years of experience add tokens without adding signal.',
+    },
+    suggestion: {
+      zh: '删去虚构年限，直接写出目标读者、场景约束与验收标准。',
+      en: 'Delete the years framing and state audience, constraints, and criteria directly.',
+    },
   },
   {
     id: 'persona-world-class-zh',
     type: 'redundant_fluff',
-    pattern: /世界顶级(?:的)?|全球顶尖(?:的)?|行业天花板|大师级(?:别)?/g,
-    label: '夸张头衔修饰',
-    reason: '“世界顶级”属于空洞形容词，模型无法映射为具体质量标准。',
-    suggestion: '改用具体质量判据（如时间复杂度、数据来源、论据结构）。',
+    pattern: /世界顶级(?:的)?|全球顶尖(?:的)?|行业天花板|大师级(?:别)?|业界权威|殿堂级/g,
+    label: { zh: '夸张头衔修饰', en: 'Hype title' },
+    reason: {
+      zh: '空洞夸张形容词无法映射为可执行的输出质量标准。',
+      en: 'Hyperbolic adjectives do not translate into concrete quality bars.',
+    },
+    suggestion: {
+      zh: '改用客观判据（准确性、边界覆盖、证据来源、字数上限）。',
+      en: 'Replace with concrete quality metrics (accuracy, edge cases, citations, cap).',
+    },
   },
   {
     id: 'persona-senior-zh',
     type: 'redundant_fluff',
-    pattern: /请你?扮演一位资深的[^，。；\n]{0,16}|作为一名资深的[^，。；\n]{0,16}/g,
-    label: '冗余角色扮演',
-    reason: '空泛角色开场白收益极低，常诱发模型输出套话。',
-    suggestion: '删去“扮演资深XX”，直接声明输出视角或专业术语级别。',
+    pattern: /请你?扮演一位?(?:资深的|顶级的|专业的|经验丰富的)?[^，。；\n]{0,14}(?:专家|工程师|顾问|导师|分析师|大师|作家|架构师)|作为一名(?:资深的|顶级的|专业的)?[^，。；\n]{0,14}(?:专家|工程师|顾问|分析师|作家|架构师)/g,
+    label: { zh: '冗余角色扮演', en: 'Boilerplate persona' },
+    reason: {
+      zh: '泛化角色开场白收益极低，反而容易诱发模型输出套话。',
+      en: 'Generic role-play openings often trigger verbose boilerplate replies.',
+    },
+    suggestion: {
+      zh: '直接声明受众视角或专业深度，不必写“请你扮演”。',
+      en: 'State the target audience or technical level instead of role-play framing.',
+    },
   },
   {
     id: 'fluff-think-hard-zh',
     type: 'redundant_fluff',
-    pattern: /请你?认真思考|请你?仔细思考|请你?深呼吸|深呼吸一下|一步一步(?:地)?思考|加油|这对我非常重要/g,
-    label: '无效情绪/思考指令',
-    reason: '情绪激励或空泛思考口令无法替代明确的推理步骤或校验规则。',
-    suggestion: '替换为具体任务拆解（如“先列根因，再给最小复现与修复”）。',
+    pattern: /请你?(?:认真|仔细|深入|好好)思考|请你?深呼吸|深呼吸一下|一步一步(?:地)?思考|慢慢想|加油|这对我(?:非常|特别|真的)重要|拜托了?|帮大忙了?|感激不尽/g,
+    label: { zh: '无效情绪/口令', en: 'Pep-talk filler' },
+    reason: {
+      zh: '情绪激励或空泛思考口令无法替代清晰的推理步骤。',
+      en: 'Emotional pep talk does not replace explicit verification steps.',
+    },
+    suggestion: {
+      zh: '改为可校验步骤（如“先列根因，再给最小修复与测试点”）。',
+      en: 'Replace with explicit checks (e.g., “list root cause, then minimal fix”).',
+    },
   },
   {
     id: 'fluff-polite-zh',
     type: 'redundant_fluff',
-    pattern: /你好[呀啊吗]?[，,！!]*|麻烦你|请问你能|谢谢[你呀]?[！!。]*|非常感谢/g,
-    label: '客套寒暄',
-    reason: '寒暄语会降低指令信噪比，也容易让模型回以啰嗦开场白。',
-    suggestion: '删除寒暄，首句直入动词任务目标。',
+    pattern: /你好[呀啊吗]?[，,！!]*|请问你能|请问可以|麻烦你(?:帮我)?|谢谢[你呀]?[！!。]*|非常感谢[！!。]*|先谢过(?:了)?/g,
+    label: { zh: '客套寒暄', en: 'Pleasantry' },
+    reason: {
+      zh: '寒暄降低信噪比，也更容易让模型回以啰嗦开场白。',
+      en: 'Greetings lower signal-to-noise ratio and invite conversational filler.',
+    },
+    suggestion: {
+      zh: '删除寒暄，首句直入任务动词与目标。',
+      en: 'Remove pleasantries and start directly with an action verb.',
+    },
   },
+  {
+    id: 'fluff-filler-zh',
+    type: 'redundant_fluff',
+    pattern: /众所周知|顺便问一下|顺便说一下|就是说|那个啥|我觉得应该|如果方便的话|没别的意思/g,
+    label: { zh: '口语填充词', en: 'Conversational filler' },
+    reason: {
+      zh: '口语过渡语没有有效约束信息，会分散指令焦点。',
+      en: 'Conversational hedging dilutes instruction focus.',
+    },
+    suggestion: {
+      zh: '删去口语垫词，用短句陈述核心要求。',
+      en: 'Delete filler transitions and keep crisp imperative statements.',
+    },
+  },
+
+  // ---- Redundant fluff & fake personas (EN) ----
   {
     id: 'persona-en',
     type: 'redundant_fluff',
-    pattern: /act as (?:a|an) (?:world[- ]class|senior|expert)[^.,;\n]{0,36}|with \d+\+?\s*years? of experience/gi,
-    label: '冗余英文人设',
-    reason: 'Inflated persona framing adds tokens without defining rubric criteria.',
-    suggestion: 'State the task, domain constraints, and evaluation bar directly.',
+    pattern: /(?:you are|act as) (?:a|an) (?:world[- ]class|senior|expert|seasoned|top[- ]tier|experienced|master)[^.,;\n]{0,80}(?=[.,;\n]|$)|with \d+\+?\s*years? of (?:hands-on |industry )?experience\b/gi,
+    label: { zh: '冗余英文人设', en: 'Inflated persona' },
+    reason: {
+      zh: '虚构头衔或年限不增加上下文密度。',
+      en: 'Inflated personas spend tokens without specifying an evaluation rubric.',
+    },
+    suggestion: {
+      zh: '删除人设包装，直述任务目标与验收标准。',
+      en: 'State task, constraints, and acceptance criteria directly.',
+    },
   },
   {
     id: 'fluff-en',
     type: 'redundant_fluff',
-    pattern: /take a deep breath|think very carefully|this is very important to me|please do your best/gi,
-    label: '无效情绪激励',
-    reason: 'Generic pep-talk phrases do not specify verification steps.',
-    suggestion: 'Replace with explicit reasoning checks or failure-mode constraints.',
+    pattern: /take a deep breath|think (?:very carefully|hard|step[- ]by[- ]step)|this is (?:very|extremely|super|really) important(?: to me)?|please do your (?:very )?best|my (?:job|career) depends on this/gi,
+    label: { zh: '无效激励口令', en: 'Pep-talk filler' },
+    reason: {
+      zh: '泛化情绪口令无法替代显式校验步骤。',
+      en: 'Generic pep talk does not give the model concrete checks to run.',
+    },
+    suggestion: {
+      zh: '改为具体核验要求（如列出边界条件或引用来源）。',
+      en: 'Replace with explicit checks, edge cases, or citation rules.',
+    },
+  },
+  {
+    id: 'polite-en',
+    type: 'redundant_fluff',
+    pattern: /\b(?:hi|hello|hey)(?: there)?[!,.]*\s+|\b(?:could|would|can) you please\b|\bi would (?:really |greatly )?appreciate(?: it)?(?: if you)?\b|\bthank(?:s| you)(?: (?:so much|very much|in advance))?[!.]*|\bkindly\b|\bi need you to\b/gi,
+    label: { zh: '英文客套语', en: 'Polite filler' },
+    reason: {
+      zh: '礼貌套话增加噪音并诱发客套开场白。',
+      en: 'Conversational fluff adds tokens and encourages chatty preambles.',
+    },
+    suggestion: {
+      zh: '删去寒暄，用动词直接起句。',
+      en: 'Start directly with an imperative verb.',
+    },
   },
 
-  // ---- Spec-mandated vague term rules ----
+  // ---- Vague terms (ZH) ----
   {
     id: 'vague-try-zh',
     type: 'vague_term',
-    pattern: /尽量/g,
-    label: '尽量',
-    reason: '“尽量”是软性约束，模型难以判断优先级与底线。',
-    suggestion: '改为硬性要求（“必须 / 仅限”）或标明权衡优先级。',
+    pattern: /尽量|尽可能/g,
+    label: { zh: '尽量/尽可能', en: 'Soft hedge' },
+    reason: {
+      zh: '软性措辞让模型无法判断优先级与硬底线。',
+      en: 'Soft qualifiers leave priority and hard boundaries ambiguous.',
+    },
+    suggestion: {
+      zh: '改为硬性要求（“必须 / 仅限”）或直接删去。',
+      en: 'Turn into a hard requirement or delete the qualifier.',
+    },
   },
   {
     id: 'vague-approx-zh',
     type: 'vague_term',
-    pattern: /大概|差不多|左右|大致上?|随便说说/g,
-    label: '大概/差不多',
-    reason: '范围与精度未量化，导致输出颗粒度不可控。',
-    suggestion: '指定字数区间、要点条数或精确度要求。',
+    pattern: /大概|差不多(?:就行)?|大致上?|随便说说|左右/g,
+    label: { zh: '大概/差不多', en: 'Approximate scope' },
+    reason: {
+      zh: '范围与颗粒度未量化，结果稳定性差。',
+      en: 'Unquantified scope leads to unpredictable granularity.',
+    },
+    suggestion: {
+      zh: '明确要点条数、字数区间或覆盖范围。',
+      en: 'Specify exact bullet count, length cap, or scope.',
+    },
   },
   {
     id: 'vague-detail-zh',
     type: 'vague_term',
-    pattern: /详细一点|详尽一点|尽可能全面|不要遗漏任何细节|深入浅出|全面(?:分析|介绍|讲解)/g,
-    label: '详细/全面',
-    reason: '“详细/全面”易诱发模型灌水扩写，偏离核心问题。',
-    suggestion: '列出必须覆盖的 2–4 个维度，并设置篇幅上限。',
+    pattern: /详细一点|详尽一点|尽可能全面|不要遗漏任何细节|深入浅出|全面(?:分析|介绍|讲解)|越详细越好|丰富一点/g,
+    label: { zh: '详细/全面', en: 'Unbounded depth' },
+    reason: {
+      zh: '无界要求“详细/全面”极易诱发模型灌水扩写。',
+      en: 'Unbounded “detailed” cues often trigger bloated filler prose.',
+    },
+    suggestion: {
+      zh: '枚举必须覆盖的 2–4 个维度，并加篇幅上限。',
+      en: 'List the 2–4 required dimensions and set a length cap.',
+    },
   },
   {
     id: 'vague-well-zh',
     type: 'vague_term',
-    pattern: /好好(?:写|改|看|弄|分析|整理)?|认真(?:看|写|检查)|用心/g,
-    label: '好好/认真',
-    reason: '主观态度词没有可执行的验收标准。',
-    suggestion: '说明“好”的具体维度（准确性、可读性、边界覆盖等）。',
+    pattern: /好好(?:写|改|看|弄|分析|整理)?|认真(?:看|写|检查)|用心|适当(?:调整|补充)?|合理(?:安排|设计)?/g,
+    label: { zh: '好好/适当', en: 'Subjective adverb' },
+    reason: {
+      zh: '主观态度词缺乏可验证的完成标准。',
+      en: 'Subjective modifiers carry no verifiable acceptance bar.',
+    },
+    suggestion: {
+      zh: '说明具体评判维度（准确性、可读性、边界覆盖等）。',
+      en: 'State concrete criteria (accuracy, brevity, edge cases).',
+    },
   },
   {
     id: 'vague-best-zh',
     type: 'vague_term',
-    pattern: /最好|尽可能|帮我看看|帮我弄一下|帮我写一下|简单介绍(?:一下)?/g,
-    label: '最好/帮我看看',
-    reason: '动词与期望结果过于宽泛，模型只能靠猜测补全意图。',
-    suggestion: '改为明确动作（如“定位报错原因 / 列出 3 条风险 / 输出 diff”）。',
+    pattern: /最好|帮我看看|帮我弄一下|帮我写一下|简单介绍(?:一下)?|给我说说/g,
+    label: { zh: '宽泛动词/最好', en: 'Weak verb' },
+    reason: {
+      zh: '动作与期望产出模糊，模型只能靠猜测补全意图。',
+      en: 'Broad verbs force the model to guess what deliverable you want.',
+    },
+    suggestion: {
+      zh: '改为精准动词（“定位根因 / 输出 diff / 列 3 条风险”）。',
+      en: 'Use a concrete verb (“pinpoint root cause / output diff / list 3 risks”).',
+    },
   },
   {
     id: 'vague-pro-zh',
     type: 'vague_term',
-    pattern: /专业一点|高级一点|高情商(?:一点)?|有深度(?:一点)?|通俗易懂(?:一点)?|大气一点|接地气/g,
-    label: '专业/高级',
-    reason: '抽象风格词因人而异，容易跑偏语体。',
-    suggestion: '给出受众画像与语气禁忌（如“面向后端工程师，禁营销形容词”）。',
+    pattern: /专业一点|高级一点|高情商(?:一点)?|有深度(?:一点)?|通俗易懂(?:一点)?|大气一点|接地气|好看一点|吸引人一点|有趣一点|清晰一点/g,
+    label: { zh: '抽象风格词', en: 'Abstract tone' },
+    reason: {
+      zh: '“专业/高级”因人而异，容易滑向空洞大词。',
+      en: 'Abstract style words often collapse into cliché corporate prose.',
+    },
+    suggestion: {
+      zh: '明确受众画像与禁用词（如“面向技术主管，禁营销大词”）。',
+      en: 'Define the target reader and banned clichés instead.',
+    },
   },
   {
     id: 'vague-polish-zh',
     type: 'vague_term',
-    pattern: /帮我润色(?:一下)?|优化一下|改好一点|完善一下|提升一下/g,
-    label: '帮我润色/优化',
-    reason: '未说明保留什么、删除什么以及衡量优化的标准。',
-    suggestion: '指定目标（如“压缩 30%、消除病句、保留技术术语原貌”）。',
+    pattern: /帮我润色(?:一下)?|优化一下|改好一点|完善一下|提升一下|修改一下/g,
+    label: { zh: '润色/优化一下', en: 'Undefined edit goal' },
+    reason: {
+      zh: '未说明要保留什么、删除什么以及改动尺度。',
+      en: 'Does not specify what to preserve, remove, or tighten.',
+    },
+    suggestion: {
+      zh: '指定目标（如“压缩 30%、修病句、保留专有名词与数据”）。',
+      en: 'Specify edit criteria (e.g., “cut 30%, keep metrics and terms intact”).',
+    },
   },
   {
     id: 'vague-etc-zh',
     type: 'vague_term',
-    pattern: /等等|之类的|什么的/g,
-    label: '等等/之类的',
-    reason: '开放式列举边界模糊，模型可能遗漏关键项或擅自发散。',
-    suggestion: '枚举完整清单，或明确“仅覆盖以下项”。',
+    pattern: /等等|之类的|什么的|诸如此类/g,
+    label: { zh: '等等/之类的', en: 'Open-ended list' },
+    reason: {
+      zh: '开放式列举没有边界，模型可能遗漏关键项或擅自发散。',
+      en: 'Open-ended lists invite omission or off-topic sprawl.',
+    },
+    suggestion: {
+      zh: '写出完整清单，或明确“仅覆盖以上列举项”。',
+      en: 'Enumerate the exact set or state “strictly limited to listed items”.',
+    },
+  },
+
+  // ---- Vague terms (EN) ----
+  {
+    id: 'vague-hedge-en',
+    type: 'vague_term',
+    pattern: /\b(?:as much as possible|if possible|maybe|perhaps|somewhat|somehow|kind of|sort of|a bit|a little|pretty much|roughly|approximately)\b/gi,
+    label: { zh: '模糊英文限定', en: 'Soft hedge' },
+    reason: {
+      zh: '软性限定词削弱约束确定性。',
+      en: 'Hedging words leave scope, depth, and priorities undefined.',
+    },
+    suggestion: {
+      zh: '删去或改为明确数值/硬性要求。',
+      en: 'Delete or replace with an explicit threshold or requirement.',
+    },
   },
   {
-    id: 'vague-en',
+    id: 'vague-depth-en',
     type: 'vague_term',
-    pattern: /\b(as much as possible|as detailed as possible|maybe|somehow|kind of|sort of|make it better|professional tone|best possible)\b/gi,
-    label: '模糊英文修饰',
-    reason: 'Vague qualifiers leave scope, depth, and acceptance criteria undefined.',
-    suggestion: 'Specify exact scope, target audience, word cap, or rubric.',
+    pattern: /\b(?:as detailed as possible|very detailed|comprehensive|exhaustive|thorough|in[- ]depth|all details|don't miss anything|everything about)\b/gi,
+    label: { zh: '无界深度要求', en: 'Unbounded depth' },
+    reason: {
+      zh: '易导致模型输出冗长失焦。',
+      en: 'Unbounded depth prompts invite bloated, low-signal prose.',
+    },
+    suggestion: {
+      zh: '指定必须覆盖的维度与字数上限。',
+      en: 'Name the exact dimensions to cover and cap the word count.',
+    },
+  },
+  {
+    id: 'vague-style-en',
+    type: 'vague_term',
+    pattern: /\b(?:make it better|improve (?:it|this)|polish (?:it|this)|professional tone|engaging|catchy|nice|amazing|good enough|appropriately|reasonably|properly)\b/gi,
+    label: { zh: '抽象英文风格词', en: 'Vague quality bar' },
+    reason: {
+      zh: '缺乏客观衡量标准。',
+      en: 'Subjective descriptors have no verifiable rubric.',
+    },
+    suggestion: {
+      zh: '指定读者、语气禁忌与具体改写目标。',
+      en: 'Define reader profile, banned clichés, and concrete edit criteria.',
+    },
+  },
+  {
+    id: 'vague-weak-verb-en',
+    type: 'vague_term',
+    pattern: /\b(?:help me look at|look at this|check this|write something|tell me about|etc\.?|and so on|and more|things like that|stuff)\b/gi,
+    label: { zh: '宽泛英文动词/etc', en: 'Weak verb / etc.' },
+    reason: {
+      zh: '动作或列举范围不闭合。',
+      en: 'Weak verbs and open-ended tails leave deliverable bounds vague.',
+    },
+    suggestion: {
+      zh: '改为精准动词与闭合列表。',
+      en: 'Use an explicit action verb and a closed list of items.',
+    },
   },
 ];
 
@@ -147,139 +318,293 @@ interface ConflictPair {
   id: string;
   a: RegExp;
   b: RegExp;
-  label: string;
-  reason: string;
-  suggestion: string;
+  label: Record<Locale, string>;
+  reason: Record<Locale, string>;
+  suggestion: Record<Locale, string>;
 }
 
 const CONFLICT_PAIRS: ConflictPair[] = [
   {
     id: 'conflict-length',
-    a: /不要太长|简短|简洁|一句话|极简|精简|越短越好|short|concise|brief/i,
-    b: /详细一点|详尽|尽可能全面|完整代码|所有细节|不要遗漏|长篇|comprehensive|exhaustive|very detailed/i,
-    label: '篇幅矛盾',
-    reason: '同时要求“简短/极简”与“详细/完整”，模型会随机牺牲一侧。',
-    suggestion: '拆分层级（如“先给 3 行结论，再附完整代码；勿写逐行解说”）。',
+    a: /不要太长|简短|简洁|一句话|极简|精简|越短越好|\b(?:short|concise|brief|keep it short|tl;?dr)\b/i,
+    b: /详细一点|详尽|尽可能全面|完整代码|所有细节|不要遗漏|长篇|越详细越好|\b(?:comprehensive|exhaustive|very detailed|full code|every detail|in[- ]depth)\b/i,
+    label: { zh: '篇幅矛盾', en: 'Length conflict' },
+    reason: {
+      zh: '同时要求“简短/极简”与“详细/完整”，模型会随机牺牲一侧。',
+      en: 'Asks for both brevity and exhaustive detail; the model picks arbitrarily.',
+    },
+    suggestion: {
+      zh: '拆分层级：先给 1 句结论，再给最小完整方案，禁逐行解说。',
+      en: 'Split tiers: 1-line summary first, then minimal complete solution without line-by-line prose.',
+    },
   },
   {
     id: 'conflict-tone',
-    a: /语气好一点|委婉|客气|温和|友好|polite|friendly|soft/i,
-    b: /强硬|严厉|锋利|不客气|施压|最后通牒|firm|aggressive|strict tone/i,
-    label: '语气冲突',
-    reason: '“委婉/客气”与“强硬/施压”方向相反，容易产出别扭折中稿。',
-    suggestion: '指定具体策略（如“措辞礼貌无指责，但明确截止日与违约后果”）。',
+    a: /语气好一点|委婉|客气|温和|友好|不得罪|\b(?:polite|friendly|soft|gentle|diplomatic)\b/i,
+    b: /强硬|严厉|锋利|不客气|施压|最后通牒|强势|\b(?:firm|aggressive|strict|harsh|blunt|stern)\b/i,
+    label: { zh: '语气冲突', en: 'Tone conflict' },
+    reason: {
+      zh: '“委婉客气”与“强硬施压”方向相反，易产出拧巴折中稿。',
+      en: 'Polite/soft and firm/blunt pull in opposite directions.',
+    },
+    suggestion: {
+      zh: '改为可写行为：措辞礼貌无指责，但写明事实、截止日与处理节点。',
+      en: 'Specify behavior: courteous wording with clear facts, deadline, and consequence.',
+    },
   },
   {
     id: 'conflict-code-only',
-    a: /只输出代码|仅返回代码|不要解释|code only|no explanation/i,
-    b: /解释原理|逐行说明|讲清楚为什么|explain why|step-by-step explanation/i,
-    label: '输出范围冲突',
-    reason: '既要求“只输出代码”又要求“解释原理”，结构无法同时满足。',
-    suggestion: '明确分块：先给代码块，或限制解释 ≤ 3 行注释。',
+    a: /只输出代码|仅返回代码|不要解释|\b(?:code only|only output code|no explanation)\b/i,
+    b: /解释原理|逐行说明|讲清楚为什么|\b(?:explain why|explain how|line[- ]by[- ]line|walk through)\b/i,
+    label: { zh: '输出范围冲突', en: 'Scope conflict' },
+    reason: {
+      zh: '既要求“只输出代码”又要求“解释原理”，结构无法兼顾。',
+      en: 'Requests “code only” and explanations simultaneously.',
+    },
+    suggestion: {
+      zh: '明确顺序：输出代码块，下方最多附 3 行关键说明。',
+      en: 'Pick one layout: code block first, capped at 3-line rationale below.',
+    },
+  },
+  {
+    id: 'conflict-audience',
+    a: /通俗易懂|小白|零基础|大白话|\b(?:beginners?|eli5|for dummies|non-technical|simple terms)\b/i,
+    b: /底层源码|学术级|专家级|严谨数学推导|\b(?:phd|academic|source[- ]code level|rigorous proof|deep internals)\b/i,
+    label: { zh: '受众冲突', en: 'Audience conflict' },
+    reason: {
+      zh: '“面向零基础”与“底层/学术深度”难以在同一段表达中兼容。',
+      en: 'Beginner simplicity and PhD/internals depth cannot share one register.',
+    },
+    suggestion: {
+      zh: '分层输出：先给非技术直觉比喻，再单列技术附录。',
+      en: 'Layer it: intuitive summary first, technical appendix below.',
+    },
+  },
+  {
+    id: 'conflict-certainty',
+    a: /不要猜测|严格依据|仅基于原文|禁止脑补|\b(?:no guessing|strictly from|facts only|do not speculate)\b/i,
+    b: /自由发挥|大胆预测|发挥想象|\b(?:brainstorm freely|be creative|speculate|imagine freely)\b/i,
+    label: { zh: '严谨度冲突', en: 'Factuality conflict' },
+    reason: {
+      zh: '既禁止猜测又要求自由发挥，防幻觉边界失效。',
+      en: 'Mixes fact-only grounding with free speculation.',
+    },
+    suggestion: {
+      zh: '显式分区：把「原文事实」与「假设推演」拆成两个区块。',
+      en: 'Separate strictly into “Grounded Facts” and “Labeled Assumptions”.',
+    },
+  },
+  {
+    id: 'conflict-format',
+    a: /纯文本|不要格式|不要用\s*markdown|\b(?:plain text only|no markdown|raw text)\b/i,
+    b: /\bjson\b|markdown\s*表格|表格输出|代码块|\b(?:markdown table|json schema|code block)\b/i,
+    label: { zh: '格式冲突', en: 'Format conflict' },
+    reason: {
+      zh: '同时禁用 Markdown/格式又要求结构化表格或 JSON。',
+      en: 'Bans formatting while demanding structured Markdown/JSON output.',
+    },
+    suggestion: {
+      zh: '统一只保留一种目标格式（纯文本 或 JSON/表格）。',
+      en: 'Commit to a single machine-parseable or plain-text output format.',
+    },
   },
 ];
 
 const FORMAT_HINT_REGEX =
-  /(json|yaml|xml|csv|markdown|表格|table|列表|bullet|清单|分点|编号|标题|字以内|字左右|不超过\s*\d+\s*字|lines?|words?|sentences?|行以内|段以内|格式[:：]|输出模板|schema|diff|代码块)/i;
+  /(json|yaml|xml|csv|markdown|表格|table|列表|bullet|清单|分点|编号|标题|字以内|字左右|不超过\s*\d+\s*字|lines?|words?|sentences?|bullets?|行以内|段以内|格式[:：]|output[:：]|输出模板|schema|diff|代码块|max\s+\d+)/i;
 
 const CONSTRAINT_HINT_REGEX =
-  /(不要|禁止|不得|避免|严禁|勿|不确定|未知|无法确认|编造|幻觉|迎合|客套|开场白|do not|don't|never|avoid|no fluff|hallucinat|uncertain|cite|only use|仅基于|严格依据)/i;
+  /(不要|禁止|不得|避免|严禁|勿|不确定|未知|无法确认|编造|幻觉|迎合|客套|开场白|do not|don't|never|avoid|no fluff|no preamble|hallucinat|uncertain|cite|only use|仅基于|严格依据|grounded|constraints?[:：]|约束[:：])/i;
 
-const SCENARIO_FORMAT_SUGGESTION: Record<Scenario, string> = {
-  general: '补充结构与长度上限（如“分 3 点列表，每点 ≤ 30 字”）。',
-  coding: '明确输出格式（如“先给根因 1 句，再给最小 diff 代码块”）。',
-  analysis: '指定结构（如“结论 + 关键证据表格 + 未提及/待核实项”）。',
-  writing: '限定字数、分段或主题行格式（如“含主题行，正文 ≤ 180 字”）。',
+const AUDIENCE_HINT_REGEX =
+  /(面向|读者|受众|发给客户|给老板|给工程师|给团队|beginner|developer|engineer|executive|customer|client|reader|audience|b2b|b2c)/i;
+
+const SCENARIO_FORMAT_SUGGESTION: Record<Scenario, Record<Locale, string>> = {
+  general: {
+    zh: '补充结构与长度上限（如“分 3–5 点，每点 ≤ 35 字”）。',
+    en: 'Specify structure and cap (e.g., “3–5 bullets, ≤ 25 words each”).',
+  },
+  coding: {
+    zh: '明确输出格式（如“根因 1 句 + 最小 diff 代码块 + 验证步骤”）。',
+    en: 'Specify output layout (“1-line root cause + minimal diff + test steps”).',
+  },
+  analysis: {
+    zh: '指定结构（如“结论 + Markdown 指标表 + 未提及/待核实项”）。',
+    en: 'Specify layout (“TL;DR + Markdown evidence table + gaps/open questions”).',
+  },
+  writing: {
+    zh: '限定主题行、分段与正文最大字数。',
+    en: 'Specify subject/headline, paragraphing, and max word count.',
+  },
 };
 
-const SCENARIO_CONSTRAINT_SUGGESTION: Record<Scenario, string> = {
-  general: '补充“不确定处直接说明，禁止编造；省略客套开场白”。',
-  coding: '补充“勿臆测未提供的依赖版本；禁止无意义重构无关代码”。',
-  analysis: '补充“仅基于给定材料，未提及信息标注[未说明]，禁止脑补”。',
-  writing: '补充“禁止空洞套话与夸张形容词；保留所有事实/金额/日期原貌”。',
+const SCENARIO_CONSTRAINT_SUGGESTION: Record<Scenario, Record<Locale, string>> = {
+  general: {
+    zh: '补充“不确定处直接说明，严禁编造；省略客套开场白”。',
+    en: 'Add “state unknowns explicitly; do not fabricate; skip pleasantries”.',
+  },
+  coding: {
+    zh: '补充“勿臆测依赖版本；仅做最小改动，禁止无关重构”。',
+    en: 'Add “do not guess dependency versions; minimal diff only, no unrelated refactors”.',
+  },
+  analysis: {
+    zh: '补充“严格仅基于给定材料，未提及项标注[未说明]”。',
+    en: 'Add “use source text only; mark missing facts as [not stated]”.',
+  },
+  writing: {
+    zh: '补充“保留全部事实/金额/日期，禁用空洞夸张形容词”。',
+    en: 'Add “preserve all facts, numbers, and dates; ban hype adjectives”.',
+  },
 };
 
 /**
- * Runs instant deterministic regex & structural lint checks on raw prompt text.
+ * Masks fenced code blocks (```...```) with equal-length spaces so regex lint rules
+ * never flag keywords inside user code samples while keeping character offsets exact.
  */
-export function runLocalLint(input: string, scenario: Scenario = 'general'): LocalHint[] {
+function maskCodeBlocks(raw: string): string {
+  return raw.replace(/```[\s\S]*?```/g, (block) => block.replace(/[^\n]/g, ' '));
+}
+
+/**
+ * Runs instant bilingual static lint checks on raw prompt text.
+ */
+export function runLocalLint(
+  input: string,
+  scenario: Scenario = 'general',
+  uiLocale: Locale = 'zh',
+): LocalHint[] {
   const text = input.trim();
   if (!text) return [];
 
+  const promptLocale = detectPromptLocale(text, uiLocale);
+  const scanText = maskCodeBlocks(text);
   const hints: LocalHint[] = [];
   const usedRanges: Array<[number, number]> = [];
 
   const overlaps = (start: number, end: number) =>
     usedRanges.some(([s, e]) => start < e && end > s);
 
-  // 1. Phrase / Regex matches
+  // 1. Phrase / Regex matches (using masked copy to skip code blocks)
   for (const rule of PHRASE_RULES) {
     rule.pattern.lastIndex = 0;
     let match: RegExpExecArray | null;
-    while ((match = rule.pattern.exec(text)) !== null) {
+    while ((match = rule.pattern.exec(scanText)) !== null) {
       const start = match.index;
       const end = start + match[0].length;
       if (overlaps(start, end)) continue;
 
       usedRanges.push([start, end]);
+      const rawSlice = text.slice(start, end).trim();
       hints.push({
         id: `${rule.id}-${start}`,
         ruleId: rule.id,
         type: rule.type,
-        label: match[0].trim().slice(0, 20),
-        quote: match[0].trim(),
-        reason: rule.reason,
-        suggestion: rule.suggestion,
+        label: rawSlice.slice(0, 22) || rule.label[promptLocale],
+        quote: rawSlice,
+        reason: rule.reason[promptLocale],
+        suggestion: rule.suggestion[promptLocale],
         start,
         end,
       });
 
-      // Prevent duplicate spam for same rule; keep first 2 occurrences
-      const sameRuleCount = hints.filter((h) => h.id.startsWith(`${rule.id}-`)).length;
+      const sameRuleCount = hints.filter((h) => h.ruleId === rule.id).length;
       if (sameRuleCount >= 2) break;
     }
   }
 
-  // 2. Logical conflict detection
+  // 2. Logical conflict detection (6 bilingual pairs, skipped once explicitly resolved)
+  const resolvedMarkers: Record<string, RegExp> = {
+    'conflict-length': /优先级约定[:：]|priority rule:/i,
+    'conflict-tone': /语气策略[:：]|tone rule:/i,
+    'conflict-code-only': /输出范围[:：]|scope rule:/i,
+    'conflict-audience': /分层约定[:：]|layering rule:/i,
+    'conflict-certainty': /事实分区[:：]|grounding rule:/i,
+    'conflict-format': /格式裁决[:：]|format rule:/i,
+  };
   for (const pair of CONFLICT_PAIRS) {
-    const matchA = text.match(pair.a);
-    const matchB = text.match(pair.b);
+    if (resolvedMarkers[pair.id]?.test(scanText)) continue;
+    const matchA = scanText.match(pair.a);
+    const matchB = scanText.match(pair.b);
     if (matchA && matchB) {
       hints.push({
         id: pair.id,
         ruleId: pair.id,
         type: 'conflict',
-        label: pair.label,
+        label: pair.label[promptLocale],
         quote: `${matchA[0]} ↔ ${matchB[0]}`,
-        reason: pair.reason,
-        suggestion: pair.suggestion,
+        reason: pair.reason[promptLocale],
+        suggestion: pair.suggestion[promptLocale],
       });
     }
   }
 
-  // 3. Structural missing-format check (only when prompt has meaningful length)
-  if (text.length >= 10 && !FORMAT_HINT_REGEX.test(text)) {
+  // 3. Structural missing-format check
+  if (text.length >= 10 && !FORMAT_HINT_REGEX.test(scanText)) {
     hints.push({
       id: 'missing-format-global',
       ruleId: 'missing-format-global',
       type: 'missing_format',
-      label: '未指定输出格式/长度',
+      label: promptLocale === 'en' ? 'Missing output format' : '未指定输出格式/长度',
       quote: null,
-      reason: '未规定结构或篇幅，模型默认会输出冗长散文。',
-      suggestion: SCENARIO_FORMAT_SUGGESTION[scenario],
+      reason:
+        promptLocale === 'en'
+          ? 'Without structure or length bounds, models default to verbose prose.'
+          : '未规定结构或篇幅，模型默认会输出冗长散文。',
+      suggestion: SCENARIO_FORMAT_SUGGESTION[scenario][promptLocale],
     });
   }
 
   // 4. Structural missing-constraint check
-  if (text.length >= 10 && !CONSTRAINT_HINT_REGEX.test(text)) {
+  if (text.length >= 10 && !CONSTRAINT_HINT_REGEX.test(scanText)) {
     hints.push({
       id: 'missing-constraint-global',
       ruleId: 'missing-constraint-global',
       type: 'missing_constraint',
-      label: '缺少负面/防幻觉约束',
+      label: promptLocale === 'en' ? 'Missing guardrails' : '缺少负面/防幻觉约束',
       quote: null,
-      reason: '缺少“禁止什么 / 不确定怎么办”边界，易触发幻觉或废话迎合。',
-      suggestion: SCENARIO_CONSTRAINT_SUGGESTION[scenario],
+      reason:
+        promptLocale === 'en'
+          ? 'No boundary rules increases hallucinations, speculation, and filler.'
+          : '缺少“禁止什么 / 不确定怎么办”边界，易触发幻觉或迎合套话。',
+      suggestion: SCENARIO_CONSTRAINT_SUGGESTION[scenario][promptLocale],
+    });
+  }
+
+  // 5. Missing audience hint for writing tasks
+  if (scenario === 'writing' && text.length >= 16 && !AUDIENCE_HINT_REGEX.test(scanText)) {
+    hints.push({
+      id: 'missing-audience-global',
+      ruleId: 'missing-audience-global',
+      type: 'vague_term',
+      label: promptLocale === 'en' ? 'Missing target reader' : '未说明目标读者',
+      quote: null,
+      reason:
+        promptLocale === 'en'
+          ? 'Copy tone and vocabulary depend heavily on who is reading.'
+          : '未明确读者身份，语气与信息取舍容易失准。',
+      suggestion:
+        promptLocale === 'en'
+          ? 'Add reader profile (e.g., “for enterprise buyers” or “for engineering leads”).'
+          : '补充读者画像（如“面向企业决策层 / 技术负责人”）。',
+    });
+  }
+
+  // 6. Wall-of-text structure hint for long single-paragraph prompts
+  if (text.length >= 120 && !text.includes('\n')) {
+    hints.push({
+      id: 'wall-of-text-global',
+      ruleId: 'wall-of-text-global',
+      type: 'missing_format',
+      label: promptLocale === 'en' ? 'Single run-on block' : '长句未分段结构化',
+      quote: null,
+      reason:
+        promptLocale === 'en'
+          ? 'Dense single-line instructions hide priorities and constraints.'
+          : '超过 120 字的单段文字容易淹没重点约束。',
+      suggestion:
+        promptLocale === 'en'
+          ? 'Split into labeled Task / Constraints / Output sections.'
+          : '拆分为「任务 / 约束 / 格式」三段结构。',
     });
   }
 
@@ -287,7 +612,7 @@ export function runLocalLint(input: string, scenario: Scenario = 'general'): Loc
 }
 
 /**
- * Computes a quick deterministic clarity score preview (0-100) from local hints.
+ * Computes a deterministic clarity score (0-100) from local lint hints.
  */
 export function computeLocalScore(input: string, hints: LocalHint[]): number {
   const text = input.trim();
@@ -295,21 +620,22 @@ export function computeLocalScore(input: string, hints: LocalHint[]): number {
 
   let score = 96;
   const penalties: Record<IssueType, number> = {
-    conflict: 18,
+    conflict: 16,
     missing_constraint: 12,
-    missing_format: 12,
-    redundant_fluff: 8,
-    vague_term: 7,
+    missing_format: 11,
+    redundant_fluff: 7,
+    vague_term: 6,
   };
 
   for (const h of hints) {
     score -= penalties[h.type];
   }
 
-  // Tiny reward for having concrete length/format markers & clear bullets
-  if (FORMAT_HINT_REGEX.test(text)) score += 3;
-  if (CONSTRAINT_HINT_REGEX.test(text)) score += 3;
+  const scanText = maskCodeBlocks(text);
+  if (FORMAT_HINT_REGEX.test(scanText)) score += 3;
+  if (CONSTRAINT_HINT_REGEX.test(scanText)) score += 3;
+  if (text.includes('\n')) score += 2;
   if (text.length < 12) score -= 18;
 
-  return Math.max(12, Math.min(98, Math.round(score)));
+  return Math.max(10, Math.min(99, Math.round(score)));
 }

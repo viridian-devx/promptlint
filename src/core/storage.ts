@@ -1,4 +1,4 @@
-import type { ApiConfig, ApiProfile, EngineMode, HistoryItem, ThemeMode } from './types';
+import type { ApiConfig, ApiProfile, EngineMode, HistoryItem, Locale, ThemeMode } from './types';
 
 const KEYS = {
   apiConfig: 'promptlint.api_config.v1',
@@ -6,6 +6,7 @@ const KEYS = {
   history: 'promptlint.history.v1',
   theme: 'promptlint.theme.v1',
   engineMode: 'promptlint.engine_mode.v1',
+  locale: 'promptlint.locale.v1',
 } as const;
 
 export const MAX_HISTORY_ITEMS = 10;
@@ -37,9 +38,15 @@ function safeWrite<T>(key: string, value: T): void {
 export function loadApiConfig(): ApiConfig {
   const stored = safeRead<Partial<ApiConfig>>(KEYS.apiConfig, {});
   return {
-    baseUrl: typeof stored.baseUrl === 'string' && stored.baseUrl.trim() ? stored.baseUrl : DEFAULT_API_CONFIG.baseUrl,
+    baseUrl:
+      typeof stored.baseUrl === 'string' && stored.baseUrl.trim()
+        ? stored.baseUrl
+        : DEFAULT_API_CONFIG.baseUrl,
     apiKey: typeof stored.apiKey === 'string' ? stored.apiKey : '',
-    model: typeof stored.model === 'string' && stored.model.trim() ? stored.model : DEFAULT_API_CONFIG.model,
+    model:
+      typeof stored.model === 'string' && stored.model.trim()
+        ? stored.model
+        : DEFAULT_API_CONFIG.model,
   };
 }
 
@@ -70,7 +77,6 @@ export function saveHistory(items: HistoryItem[]): void {
 }
 
 export function pushHistory(existing: HistoryItem[], item: HistoryItem): HistoryItem[] {
-  // Deduplicate identical input + scenario + source at top so history stays clean
   const filtered = existing.filter(
     (entry) =>
       !(
@@ -115,6 +121,24 @@ export function loadEngineMode(fallback: EngineMode): EngineMode {
 export function saveEngineMode(mode: EngineMode): void {
   try {
     window.localStorage.setItem(KEYS.engineMode, mode);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadLocale(): Locale {
+  try {
+    const raw = window.localStorage.getItem(KEYS.locale);
+    if (raw === 'en' || raw === 'zh') return raw;
+    return 'zh';
+  } catch {
+    return 'zh';
+  }
+}
+
+export function saveLocale(locale: Locale): void {
+  try {
+    window.localStorage.setItem(KEYS.locale, locale);
   } catch {
     // ignore
   }

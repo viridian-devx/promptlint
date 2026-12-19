@@ -17,15 +17,6 @@ interface ToastProps {
 export function Toast({ toast, onDismiss }: ToastProps) {
   if (!toast) return null;
 
-  const toneStyles: Record<ToastTone, string> = {
-    error:
-      'border-rose-500/35 bg-rose-50 text-rose-900 dark:bg-[#1b1113] dark:text-rose-100',
-    success:
-      'border-emerald-500/35 bg-emerald-50 text-emerald-900 dark:bg-[#0f1916] dark:text-emerald-100',
-    info:
-      'border-sky-500/35 bg-sky-50 text-sky-900 dark:bg-[#10161d] dark:text-sky-100',
-  };
-
   const Icon =
     toast.tone === 'error'
       ? AlertCircle
@@ -35,25 +26,25 @@ export function Toast({ toast, onDismiss }: ToastProps) {
 
   const iconColor =
     toast.tone === 'error'
-      ? 'text-rose-500 dark:text-rose-400'
+      ? 'text-accent-crimson'
       : toast.tone === 'success'
-        ? 'text-emerald-600 dark:text-emerald-400'
-        : 'text-sky-600 dark:text-sky-400';
+        ? 'text-accent-sage'
+        : 'text-ink-secondary';
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 right-4 z-50 w-[min(420px,calc(100vw-2rem))] animate-panel-in"
+      className="fixed bottom-4 right-4 z-50 w-[min(390px,calc(100vw-2rem))] animate-panel-in"
     >
-      <div
-        className={`flex items-start gap-3 rounded-xl border p-3.5 shadow-2xl shadow-black/25 backdrop-blur-md ${toneStyles[toast.tone]}`}
-      >
+      <div className="flex items-start gap-2.5 rounded-lg border border-line-strong bg-surface-1 p-3 shadow-xl">
         <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconColor}`} />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium leading-snug">{toast.title}</p>
+          <p className="text-xs font-medium text-ink-primary leading-snug">
+            {toast.title}
+          </p>
           {toast.detail && (
-            <p className="mt-1 break-words font-mono text-xs opacity-80 leading-relaxed">
+            <p className="mt-1 break-words text-[11px] text-ink-muted leading-relaxed">
               {toast.detail}
             </p>
           )}
@@ -61,10 +52,10 @@ export function Toast({ toast, onDismiss }: ToastProps) {
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="关闭提示"
-          className="rounded-md p-0.5 opacity-60 transition hover:opacity-100"
+          aria-label="Dismiss"
+          className="rounded p-0.5 text-ink-muted hover:text-ink-primary"
         >
-          <X className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </div>
     </div>

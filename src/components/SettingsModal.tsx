@@ -11,14 +11,16 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { UI_COPY } from '../core/i18n';
 import {
   ENDPOINT_PRESETS,
   isLocalEndpoint,
   testApiConnection,
 } from '../core/llm';
-import type { ApiConfig, ApiProfile } from '../core/types';
+import type { ApiConfig, ApiProfile, Locale } from '../core/types';
 
 interface SettingsModalProps {
+  locale: Locale;
   open: boolean;
   config: ApiConfig;
   profiles: ApiProfile[];
@@ -28,6 +30,7 @@ interface SettingsModalProps {
 }
 
 export function SettingsModal({
+  locale,
   open,
   config,
   profiles,
@@ -35,6 +38,7 @@ export function SettingsModal({
   onSaveConfig,
   onSaveProfiles,
 }: SettingsModalProps) {
+  const t = UI_COPY[locale];
   const [draft, setDraft] = useState<ApiConfig>(config);
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -110,18 +114,9 @@ export function SettingsModal({
     setProfileLabel('');
   };
 
-  const handleRemoveProfile = (id: string) => {
-    onSaveProfiles(profiles.filter((p) => p.id !== id));
-  };
-
-  const handleUseProfile = (p: ApiProfile) => {
-    setDraft({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model });
-    setTestResult(null);
-  };
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
@@ -129,70 +124,66 @@ export function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line-strong bg-surface-1 shadow-2xl animate-panel-in">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-line-subtle px-5 py-4">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-line-strong bg-surface-1 shadow-2xl animate-panel-in">
+        <div className="flex items-start justify-between border-b border-line-subtle px-5 py-4">
           <div>
             <h2
               id="settings-modal-title"
-              className="text-base font-semibold text-ink-primary"
+              className="text-sm font-semibold text-ink-primary"
             >
-              API 端点配置 (BYOK)
+              {t.settingsHeading}
             </h2>
-            <p className="mt-0.5 text-xs text-ink-muted">
-              兼容 OpenAI Chat Completions 格式（DeepSeek / OpenAI / Gemini / Ollama 等）
-            </p>
+            <p className="mt-0.5 text-xs text-ink-muted">{t.settingsSub}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭设置"
-            className="rounded-lg p-1.5 text-ink-muted transition hover:bg-surface-2 hover:text-ink-primary"
+            aria-label={t.closeCancel}
+            className="rounded p-1 text-ink-muted transition hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSave} className="space-y-4 p-5">
-          {/* Quick Presets */}
           <div>
-            <label className="mb-2 block text-xs font-medium text-ink-secondary">
-              一键填入预设端点
+            <label className="mb-2 block text-[11px] font-medium text-ink-muted">
+              {t.presetsLabel}
             </label>
             <div className="flex flex-wrap gap-1.5">
               {ENDPOINT_PRESETS.map((preset) => {
                 const active = draft.baseUrl.trim() === preset.baseUrl;
+                const pId = preset.id as keyof typeof t.presetNames;
                 return (
                   <button
                     key={preset.id}
                     type="button"
-                    title={preset.note}
+                    title={t.presetNotes[pId]}
                     onClick={() => handleApplyPreset(preset.id)}
-                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                    className={`rounded-md border px-2.5 py-1 text-xs transition ${
                       active
-                        ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                        : 'border-line-subtle bg-surface-2 text-ink-secondary hover:border-line-strong hover:text-ink-primary'
+                        ? 'border-ink-primary/35 bg-surface-2 font-medium text-ink-primary'
+                        : 'border-line-subtle text-ink-secondary hover:border-line-strong hover:text-ink-primary'
                     }`}
                   >
-                    {preset.name}
+                    {t.presetNames[pId]}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Base URL */}
           <div>
             <div className="mb-1 flex items-center justify-between">
               <label
                 htmlFor="cfg-base-url"
-                className="text-xs font-medium text-ink-secondary"
+                className="text-[11px] font-medium text-ink-secondary"
               >
                 Base URL
               </label>
               {isLocal && (
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300">
-                  本地端点 · 无需 Key
+                <span className="font-mono text-[10px] text-accent-sage">
+                  {t.localNoKeyBadge}
                 </span>
               )}
             </div>
@@ -203,17 +194,16 @@ export function SettingsModal({
               value={draft.baseUrl}
               onChange={(e) => setDraft((prev) => ({ ...prev, baseUrl: e.target.value }))}
               placeholder="https://api.deepseek.com/v1"
-              className="w-full rounded-lg border border-line-subtle bg-surface-2/70 px-3 py-2 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald-500/50 focus:outline-none focus:ring-2 focus:ring-emerald-500/15"
+              className="w-full rounded-md border border-line-subtle bg-surface-2/50 px-3 py-2 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-line-strong focus:outline-none"
             />
           </div>
 
-          {/* API Key */}
           <div>
             <label
               htmlFor="cfg-api-key"
-              className="mb-1 block text-xs font-medium text-ink-secondary"
+              className="mb-1 block text-[11px] font-medium text-ink-secondary"
             >
-              API Key {isLocal ? '（可选）' : ''}
+              {isLocal ? t.apiKeyOptional : t.apiKeyLabel}
             </label>
             <div className="relative">
               <input
@@ -221,28 +211,27 @@ export function SettingsModal({
                 type={showKey ? 'text' : 'password'}
                 value={draft.apiKey}
                 onChange={(e) => setDraft((prev) => ({ ...prev, apiKey: e.target.value }))}
-                placeholder={isLocal ? '本地 Ollama 可留空' : 'sk-...'}
+                placeholder={isLocal ? 'ollama' : 'sk-...'}
                 autoComplete="off"
-                className="w-full rounded-lg border border-line-subtle bg-surface-2/70 py-2 pl-3 pr-10 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald-500/50 focus:outline-none focus:ring-2 focus:ring-emerald-500/15"
+                className="w-full rounded-md border border-line-subtle bg-surface-2/50 py-2 pl-3 pr-9 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-line-strong focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowKey((v) => !v)}
-                aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted transition hover:text-ink-primary"
+                aria-label="Toggle API key visibility"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink-primary"
               >
                 {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               </button>
             </div>
           </div>
 
-          {/* Model */}
           <div>
             <label
               htmlFor="cfg-model"
-              className="mb-1 block text-xs font-medium text-ink-secondary"
+              className="mb-1 block text-[11px] font-medium text-ink-secondary"
             >
-              Model Name
+              {t.modelLabel}
             </label>
             <input
               id="cfg-model"
@@ -251,17 +240,16 @@ export function SettingsModal({
               value={draft.model}
               onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value }))}
               placeholder="deepseek-chat"
-              className="w-full rounded-lg border border-line-subtle bg-surface-2/70 px-3 py-2 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald-500/50 focus:outline-none focus:ring-2 focus:ring-emerald-500/15"
+              className="w-full rounded-md border border-line-subtle bg-surface-2/50 px-3 py-2 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-line-strong focus:outline-none"
             />
           </div>
 
-          {/* Connection test result */}
           {testResult && (
             <div
-              className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
+              className={`flex items-start gap-2 rounded-md border px-3 py-2 text-xs ${
                 testResult.ok
-                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                  : 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                  ? 'border-accent-sage/30 bg-accent-sage/10 text-accent-sage'
+                  : 'border-accent-crimson/30 bg-accent-crimson/10 text-accent-crimson'
               }`}
             >
               {testResult.ok ? (
@@ -273,14 +261,13 @@ export function SettingsModal({
             </div>
           )}
 
-          {/* Save as named profile (for multi-model comparison) */}
-          <div className="rounded-lg border border-line-subtle bg-surface-2/40 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-ink-secondary">
-                多模型配置档（用于「多模型对比」）
+          <div className="border-t border-line-subtle pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-ink-secondary">
+                {t.profilesTitle}
               </span>
               <span className="font-mono text-[10px] text-ink-muted">
-                {profiles.length} 个已存
+                {t.profilesCount(profiles.length)}
               </span>
             </div>
             <div className="mt-2 flex gap-2">
@@ -288,30 +275,33 @@ export function SettingsModal({
                 type="text"
                 value={profileLabel}
                 onChange={(e) => setProfileLabel(e.target.value)}
-                placeholder="别名（可选，默认模型名）"
-                className="flex-1 rounded-md border border-line-subtle bg-surface-1 px-2.5 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald-500/50 focus:outline-none"
+                placeholder={t.profileAliasPlaceholder}
+                className="flex-1 rounded-md border border-line-subtle bg-surface-2/50 px-2.5 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-line-strong focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddProfile}
                 disabled={!draft.baseUrl.trim() || !draft.model.trim()}
-                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-surface-1 px-2.5 py-1.5 text-xs font-medium text-ink-primary transition hover:bg-surface-3 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-md border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink-primary transition hover:bg-surface-2 disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" />
-                存为配置档
+                {t.saveProfile}
               </button>
             </div>
             {profiles.length > 0 && (
-              <div className="mt-2.5 space-y-1.5">
+              <div className="mt-2 divide-y divide-line-subtle rounded-md border border-line-subtle">
                 {profiles.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-line-subtle bg-surface-1 px-2.5 py-1.5 text-xs"
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
                   >
                     <button
                       type="button"
-                      onClick={() => handleUseProfile(p)}
-                      className="min-w-0 flex-1 text-left transition hover:text-emerald-500"
+                      onClick={() => {
+                        setDraft({ baseUrl: p.baseUrl, apiKey: p.apiKey, model: p.model });
+                        setTestResult(null);
+                      }}
+                      className="min-w-0 flex-1 text-left hover:opacity-80"
                     >
                       <span className="font-medium text-ink-primary">{p.label}</span>
                       <span className="ml-2 font-mono text-[10px] text-ink-muted">
@@ -320,9 +310,11 @@ export function SettingsModal({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleRemoveProfile(p.id)}
-                      aria-label={`删除 ${p.label}`}
-                      className="rounded p-1 text-ink-muted transition hover:bg-rose-500/10 hover:text-rose-500"
+                      onClick={() =>
+                        onSaveProfiles(profiles.filter((item) => item.id !== p.id))
+                      }
+                      aria-label={p.label}
+                      className="rounded p-1 text-ink-muted hover:text-accent-crimson"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -332,41 +324,39 @@ export function SettingsModal({
             )}
           </div>
 
-          {/* Privacy Notice */}
-          <div className="flex items-center gap-2 rounded-lg border border-line-subtle bg-surface-2/30 px-3 py-2 text-[11px] text-ink-muted">
-            <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-            API Key 仅保存在当前浏览器 localStorage 中，请求由前端直连目标端点，无任何中转后端。
+          <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+            <Lock className="h-3 w-3 shrink-0" />
+            <span>{t.privacyNote}</span>
           </div>
 
-          {/* Footer */}
-          <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center justify-between gap-2 border-t border-line-subtle pt-4">
             <button
               type="button"
               onClick={() => void handleTest()}
               disabled={testing}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition hover:bg-surface-3 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-3 text-xs font-medium text-ink-primary transition hover:bg-surface-2 disabled:opacity-50"
             >
               {testing ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Wifi className="h-3.5 w-3.5" />
               )}
-              测试连接
+              {t.testConn}
             </button>
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex h-9 items-center rounded-lg border border-line-subtle px-3.5 text-xs font-medium text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
+                className="inline-flex h-8 items-center rounded-md px-3 text-xs text-ink-secondary transition hover:bg-surface-2 hover:text-ink-primary"
               >
-                取消
+                {t.closeCancel}
               </button>
               <button
                 type="submit"
-                className="inline-flex h-9 items-center rounded-lg bg-emerald-600 px-4 text-xs font-medium text-white transition hover:bg-emerald-500"
+                className="inline-flex h-8 items-center rounded-md bg-ink-primary px-4 text-xs font-medium text-surface-1 transition hover:opacity-90"
               >
-                保存配置
+                {t.saveConfig}
               </button>
             </div>
           </div>

@@ -6,10 +6,7 @@ import {
   KeyRound,
   Loader2,
   Plus,
-  ShieldCheck,
-  Sparkles,
   Square,
-  TriangleAlert,
   Wand2,
 } from 'lucide-react';
 import { EXAMPLE_PROMPTS } from '../core/examples';
@@ -18,18 +15,20 @@ import {
   getFixLabel,
   type ConstraintChip,
 } from '../core/fixer';
+import { SCENARIO_LABELS, UI_COPY } from '../core/i18n';
 import { computeLocalScore, runLocalLint } from '../core/rules';
 import { countChars, countLines, estimateTokens } from '../core/tokens';
 import {
-  ISSUE_TYPE_META,
-  SCENARIO_META,
+  ISSUE_TYPE_STYLE,
   type EngineMode,
   type ExamplePrompt,
+  type Locale,
   type LocalHint,
   type Scenario,
 } from '../core/types';
 
 interface InputPanelProps {
+  locale: Locale;
   value: string;
   onChange: (next: string) => void;
   scenario: Scenario;
@@ -55,6 +54,7 @@ interface InputPanelProps {
 const SCENARIOS: Scenario[] = ['general', 'coding', 'analysis', 'writing'];
 
 export function InputPanel({
+  locale,
   value,
   onChange,
   scenario,
@@ -76,26 +76,30 @@ export function InputPanel({
   activeModel,
   highlightedQuote,
 }: InputPanelProps) {
+  const t = UI_COPY[locale];
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const gutterRef = useRef<HTMLDivElement>(null);
 
-  const hints = useMemo(() => runLocalLint(value, scenario), [value, scenario]);
+  const hints = useMemo(
+    () => runLocalLint(value, scenario, locale),
+    [value, scenario, locale],
+  );
   const liveScore = useMemo(() => computeLocalScore(value, hints), [value, hints]);
   const fixableCount = useMemo(
-    () => hints.filter((h) => Boolean(getFixLabel(h.ruleId, h.type))).length,
-    [hints],
+    () => hints.filter((h) => Boolean(getFixLabel(h.ruleId, h.type, locale))).length,
+    [hints, locale],
   );
   const chars = countChars(value);
   const tokens = estimateTokens(value);
-  const lines = countLines(value);
+  const lines = Math.max(1, countLines(value));
 
-  const scoreTone =
-    !value.trim()
-      ? 'text-ink-muted'
-      : liveScore >= 75
-        ? 'text-emerald-600 dark:text-emerald-400'
-        : liveScore >= 50
-          ? 'text-amber-600 dark:text-amber-400'
-          : 'text-rose-600 dark:text-rose-400';
+  const scoreTone = !value.trim()
+    ? 'text-ink-muted'
+    : liveScore >= 75
+      ? 'text-accent-sage'
+      : liveScore >= 50
+        ? 'text-accent-amber'
+        : 'text-accent-crimson';
 
   const handleSelectHint = (hint: LocalHint) => {
     const el = textareaRef.current;
@@ -104,8 +108,14 @@ export function InputPanel({
       el.setSelectionRange(hint.start, hint.end);
       return;
     }
-    if (getFixLabel(hint.ruleId, hint.type)) {
+    if (getFixLabel(hint.ruleId, hint.type, locale)) {
       onApplySingleHintFix(hint);
+    }
+  };
+
+  const handleScrollSync = () => {
+    if (textareaRef.current && gutterRef.current) {
+      gutterRef.current.scrollTop = textareaRef.current.scrollTop;
     }
   };
 
@@ -117,173 +127,190 @@ export function InputPanel({
     }
   };
 
+  const lineNumbers = useMemo(
+    () => Array.from({ length: Math.max(lines, 10) }, (_, i) => i + 1),
+    [lines],
+  );
+
   return (
-    <section className="flex flex-col gap-3 rounded-xl border border-line-subtle bg-surface-1 p-4 shadow-sm">
-      {/* Compact example row for viewports below xl */}
-      <div className="flex flex-wrap items-center gap-1.5 xl:hidden">
-        <span className="mr-0.5 text-[11px] font-medium text-ink-muted">样例:</span>
+    <div className="flex flex-col">
+      {/* Mobile / tablet compact example strip */}
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-line-subtle bg-surface-2/40 px-4 py-2 xl:hidden">
+        <span className="mr-1 shrink-0 text-[11px] text-ink-muted">
+          {t.headerExamples}:
+        </span>
         {EXAMPLE_PROMPTS.map((ex) => {
-          const isActive = activeExampleId === ex.id;
+          const active = activeExampleId === ex.id;
           return (
             <button
               key={ex.id}
               type="button"
               onClick={() => onSelectExample(ex)}
-              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition ${
-                isActive
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                  : 'border-line-subtle bg-surface-2 text-ink-secondary hover:text-ink-primary'
+              className={`shrink-0 rounded px-2 py-0.5 text-[11px] transition ${
+                active
+                  ? 'bg-surface-1 font-medium text-ink-primary shadow-sm'
+                  : 'text-ink-muted hover:text-ink-primary'
               }`}
             >
-              <span>{ex.title}</span>
+              {ex.title[locale]}
             </button>
           );
         })}
       </div>
 
-      {/* Mode Switcher: Native (Zero-Key) vs BYOK */}
-      <div
-        className="grid grid-cols-2 gap-1 rounded-lg border border-line-subtle bg-surface-2/70 p-1"
-        role="radiogroup"
-        aria-label="运行模式"
-      >
-        <button
-          type="button"
-          role="radio"
-          aria-checked={engineMode === 'native'}
-          onClick={() => onEngineModeChange('native')}
-          className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
-            engineMode === 'native'
-              ? 'bg-surface-1 text-ink-primary shadow-sm'
-              : 'text-ink-muted hover:text-ink-primary'
-          }`}
-        >
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-          <span>原生方案</span>
-          <span className="rounded bg-emerald-500/10 px-1 py-0.5 font-mono text-[9px] text-emerald-700 dark:text-emerald-300">
-            免 Key
+      {/* Editor Tab Header: file label + mode toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-4 py-2.5 sm:px-5">
+        <div className="flex items-center gap-2.5">
+          <span className="font-mono text-xs font-medium text-ink-primary">
+            {t.inputTitle}
           </span>
-        </button>
-
-        <button
-          type="button"
-          role="radio"
-          aria-checked={engineMode === 'byok'}
-          onClick={() => onEngineModeChange('byok')}
-          className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
-            engineMode === 'byok'
-              ? 'bg-surface-1 text-ink-primary shadow-sm'
-              : 'text-ink-muted hover:text-ink-primary'
-          }`}
-        >
-          <KeyRound className="h-3.5 w-3.5 text-sky-500" />
-          <span>自带 API Key</span>
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              hasApiReady ? 'bg-emerald-500' : 'bg-amber-500'
-            }`}
-          />
-        </button>
-      </div>
-
-      {/* Header row: Label + Clear */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-ink-primary">原始 Prompt</h2>
           {value.trim() && (
-            <span className={`font-mono text-[11px] font-medium ${scoreTone}`}>
-              实时评分 {liveScore}
+            <span className={`font-mono text-[11px] tabular-nums ${scoreTone}`}>
+              {t.liveScore} {liveScore}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1">
+
+        {/* Clean calm mode switcher */}
+        <div
+          className="inline-flex items-center rounded-md border border-line-subtle bg-surface-2/70 p-0.5 text-[11px]"
+          role="radiogroup"
+          aria-label="Engine mode"
+        >
+          <button
+            type="button"
+            role="radio"
+            aria-checked={engineMode === 'native'}
+            onClick={() => onEngineModeChange('native')}
+            className={`rounded px-2 py-0.5 font-medium transition ${
+              engineMode === 'native'
+                ? 'bg-surface-1 text-ink-primary shadow-sm'
+                : 'text-ink-muted hover:text-ink-primary'
+            }`}
+          >
+            {t.modeNative}
+            <span className="ml-1 font-mono text-[9px] text-accent-sage">
+              {t.modeNativeTag}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={engineMode === 'byok'}
+            onClick={() => onEngineModeChange('byok')}
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition ${
+              engineMode === 'byok'
+                ? 'bg-surface-1 text-ink-primary shadow-sm'
+                : 'text-ink-muted hover:text-ink-primary'
+            }`}
+          >
+            <KeyRound className="h-2.5 w-2.5" />
+            <span>{t.modeByok}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Scenario underline tabs + Clear/Config */}
+      <div className="flex items-center justify-between gap-2 border-b border-line-subtle px-4 sm:px-5">
+        <div className="flex items-center gap-4 overflow-x-auto" role="radiogroup">
+          {SCENARIOS.map((key) => {
+            const meta = SCENARIO_LABELS[locale][key];
+            const active = scenario === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                title={meta.description}
+                onClick={() => onScenarioChange(key)}
+                className={`relative shrink-0 py-2.5 text-xs transition ${
+                  active
+                    ? 'font-medium text-ink-primary'
+                    : 'text-ink-muted hover:text-ink-primary'
+                }`}
+              >
+                {meta.label}
+                {active && (
+                  <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-ink-primary" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
           {engineMode === 'byok' && (
             <button
               type="button"
               onClick={onOpenSettings}
-              className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] text-ink-muted transition hover:bg-surface-2 hover:text-ink-primary"
+              className="rounded px-1.5 py-1 font-mono text-[10px] text-ink-muted transition hover:bg-surface-2 hover:text-ink-primary"
             >
-              {hasApiReady ? activeModel : '配置端点'}
+              {hasApiReady ? activeModel : t.configureEndpoint}
             </button>
           )}
           <button
             type="button"
             onClick={onClear}
             disabled={!value}
-            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-ink-muted transition hover:bg-surface-2 hover:text-ink-primary disabled:pointer-events-none disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-ink-muted transition hover:bg-surface-2 hover:text-ink-primary disabled:opacity-35"
           >
             <Eraser className="h-3 w-3" />
-            清空
+            <span className="hidden sm:inline">{t.clear}</span>
           </button>
         </div>
       </div>
 
-      {/* Scenario radio selector */}
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="radiogroup" aria-label="目标场景">
-        {SCENARIOS.map((key) => {
-          const meta = SCENARIO_META[key];
-          const active = scenario === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              title={meta.description}
-              onClick={() => onScenarioChange(key)}
-              className={`flex flex-col items-start rounded-lg border px-2.5 py-1.5 text-left transition ${
-                active
-                  ? 'border-emerald-500/45 bg-emerald-500/10 text-ink-primary'
-                  : 'border-line-subtle bg-surface-2/50 text-ink-secondary hover:border-line-strong hover:text-ink-primary'
-              }`}
-            >
-              <span className="text-xs font-medium">{meta.label}</span>
-              <span className="hidden truncate text-[10px] text-ink-muted sm:block">
-                {meta.description.split('、')[0]}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* IDE-style line-numbered editor */}
+      <div className="relative flex min-h-[260px] bg-surface-1">
+        <div
+          ref={gutterRef}
+          aria-hidden="true"
+          className="w-10 shrink-0 select-none overflow-hidden border-r border-line-subtle bg-surface-2/35 py-4 pr-2.5 text-right font-mono text-[11px] leading-[1.75] text-ink-muted/65"
+        >
+          {lineNumbers.map((num) => (
+            <div key={num}>{num}</div>
+          ))}
+        </div>
 
-      {/* Prompt textarea */}
-      <div className="relative">
         <textarea
           ref={textareaRef}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onScroll={handleScrollSync}
           onKeyDown={handleKeyDown}
-          rows={9}
           spellCheck={false}
-          placeholder={`粘贴待诊断的原始 Prompt…\n\n支持保留 {{variable}} / [占位符]；原生模式内置本地交互修复，无需 API Key。`}
-          className="w-full resize-y rounded-lg border border-line-subtle bg-surface-2/60 p-3.5 font-mono text-[13px] leading-relaxed text-ink-primary placeholder:text-ink-muted/75 focus:border-emerald-500/50 focus:outline-none focus:ring-2 focus:ring-emerald-500/15"
+          placeholder={t.placeholder}
+          className="min-h-[260px] flex-1 resize-y bg-transparent px-4 py-4 font-mono text-[13px] leading-[1.75] text-ink-primary placeholder:text-ink-muted/60 focus:outline-none"
         />
-
-        {/* Inline stats footer */}
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-0.5 font-mono text-[11px] text-ink-muted">
-          <div className="flex items-center gap-3">
-            <span>{chars} 字符</span>
-            <span>≈ {tokens} Token</span>
-            <span>{lines} 行</span>
-          </div>
-          <span className="hidden sm:inline">Ctrl/⌘ + Enter 运行</span>
-        </div>
       </div>
 
-      {/* Highlighted quote indicator when user hovers/clicks an issue card */}
-      {highlightedQuote && value.includes(highlightedQuote) && (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-300">
-          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate font-mono">定位片段：{highlightedQuote}</span>
-        </div>
-      )}
-
-      {/* Constraint / Format Builder Chips */}
-      <div className="rounded-lg border border-line-subtle bg-surface-2/35 p-2.5">
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[11px] font-medium text-ink-secondary">
-            约束与格式积木（点击追加 / 移除）
+      {/* Editor Status Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-y border-line-subtle bg-surface-2/35 px-4 py-1.5 font-mono text-[11px] text-ink-muted sm:px-5">
+        <div className="flex items-center gap-3 tabular-nums">
+          <span>
+            {chars} {t.chars}
           </span>
+          <span>
+            ~{tokens} {t.estTokens}
+          </span>
+          <span>
+            {lines} {t.lines}
+          </span>
+        </div>
+        {highlightedQuote && value.includes(highlightedQuote) ? (
+          <span className="max-w-[200px] truncate text-accent-amber">
+            {t.locatedSnippet}: “{highlightedQuote}”
+          </span>
+        ) : (
+          <span className="hidden sm:inline">{t.shortcutHint}</span>
+        )}
+      </div>
+
+      {/* Guardrail Builder Blocks */}
+      <div className="border-b border-line-subtle px-4 py-3 sm:px-5">
+        <div className="mb-2 text-[11px] font-medium text-ink-muted">
+          {t.builderLabel}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {CONSTRAINT_CHIPS.map((chip) => {
@@ -293,72 +320,70 @@ export function InputPanel({
                 key={chip.id}
                 type="button"
                 onClick={() => onToggleConstraintChip(chip)}
-                title={chip.snippet}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                title={chip.snippet[locale]}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition ${
                   active
-                    ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'border-line-subtle bg-surface-1/70 text-ink-secondary hover:border-line-strong hover:text-ink-primary'
+                    ? 'border-ink-primary/30 bg-ink-primary/[0.08] font-medium text-ink-primary'
+                    : 'border-line-subtle bg-transparent text-ink-secondary hover:border-line-strong hover:text-ink-primary'
                 }`}
               >
-                {active ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3 opacity-60" />}
-                <span>{chip.label}</span>
+                {active ? (
+                  <Check className="h-3 w-3 text-accent-sage" />
+                ) : (
+                  <Plus className="h-3 w-3 opacity-50" />
+                )}
+                <span>{chip.label[locale]}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Real-time local lint rule chips */}
-      <div className="rounded-lg border border-line-subtle bg-surface-2/40 p-2.5">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-            本地实时预检
+      {/* Compact inline diagnostics chips */}
+      <div className="border-b border-line-subtle px-4 py-3 sm:px-5">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-ink-muted">
+            {t.lintHeader}
           </span>
           <div className="flex items-center gap-2">
             {fixableCount > 0 && (
               <button
                 type="button"
                 onClick={onApplyAllFixes}
-                className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                className="inline-flex items-center gap-1 rounded border border-line-strong px-1.5 py-0.5 text-[10px] font-medium text-ink-primary transition hover:bg-surface-2"
               >
                 <Wand2 className="h-2.5 w-2.5" />
-                一键修复 {fixableCount} 项
+                {t.fixAllShort(fixableCount)}
               </button>
             )}
-            <span className="font-mono text-[10px] text-ink-muted">
+            <span className="font-mono text-[10px] text-ink-muted tabular-nums">
               {!value.trim()
-                ? '等待输入'
+                ? t.lintWaiting
                 : hints.length === 0
-                  ? '0 警告'
-                  : `${hints.length} 项`}
+                  ? '0'
+                  : t.lintCount(hints.length)}
             </span>
           </div>
         </div>
 
         {!value.trim() ? (
-          <p className="text-xs text-ink-muted">
-            输入时自动检测模糊词、冗余人设、逻辑冲突与缺失约束。
-          </p>
+          <p className="text-xs text-ink-muted">{t.lintIdle}</p>
         ) : hints.length === 0 ? (
-          <p className="text-xs text-emerald-600 dark:text-emerald-400">
-            未命中本地常见反模式词条，边界与格式已较完整。
-          </p>
+          <p className="text-xs text-accent-sage">{t.lintClean}</p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {hints.map((hint) => {
-              const meta = ISSUE_TYPE_META[hint.type];
-              const fixLabel = getFixLabel(hint.ruleId, hint.type);
+              const style = ISSUE_TYPE_STYLE[hint.type];
               return (
                 <button
                   key={hint.id}
                   type="button"
                   onClick={() => handleSelectHint(hint)}
-                  title={`${meta.label}：${hint.reason}\n建议：${hint.suggestion}${fixLabel ? `\n点击定位 / 右侧卡片可「${fixLabel}」` : ''}`}
-                  className={`inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition ${meta.hintClass}`}
+                  title={`${hint.reason}\n${hint.suggestion}`}
+                  className={`inline-flex max-w-full items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[11px] transition ${style.chipClass}`}
                 >
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dotClass}`} />
-                  <span className="truncate font-mono">{hint.label}</span>
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dotClass}`} />
+                  <span className="truncate">{hint.label}</span>
                 </button>
               );
             })}
@@ -366,18 +391,18 @@ export function InputPanel({
         )}
       </div>
 
-      {/* Primary Action Bar */}
-      <div className="flex flex-col gap-2 pt-0.5 sm:flex-row">
+      {/* Action Footer */}
+      <div className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:px-5">
         {isLoading ? (
           <button
             type="button"
             onClick={onCancel}
-            className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/15 px-4 text-sm font-medium text-rose-700 transition hover:bg-rose-500/25 dark:text-rose-300"
+            className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border border-accent-crimson/40 bg-accent-crimson/10 px-4 text-xs font-medium text-accent-crimson transition hover:bg-accent-crimson/15"
           >
-            <Loader2 className="h-4 w-4 animate-spin" />
-            正在调用模型…
-            <Square className="ml-1 h-3 w-3 fill-current" />
-            取消
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            {t.runningModel}
+            <Square className="ml-1 h-2.5 w-2.5 fill-current" />
+            {t.cancel}
           </button>
         ) : engineMode === 'native' ? (
           <>
@@ -385,20 +410,19 @@ export function InputPanel({
               type="button"
               onClick={onRunPrimary}
               disabled={!value.trim()}
-              className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-emerald-500 disabled:pointer-events-none disabled:opacity-45"
+              className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-ink-primary px-4 text-xs font-medium text-surface-1 transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-40"
             >
-              <ShieldCheck className="h-4 w-4" />
-              本地诊断并生成
+              {t.runNative}
             </button>
             <button
               type="button"
               onClick={onCopyMetaPrompt}
               disabled={!value.trim()}
-              title="将严苛诊断 Prompt 与原文打包复制，可免费粘贴进 ChatGPT / DeepSeek / Claude / Gemini 网页版"
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-2 px-3.5 text-sm font-medium text-ink-primary transition hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-45"
+              title={t.copyWebAiTitle}
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-1 px-3.5 text-xs font-medium text-ink-primary transition hover:bg-surface-2 disabled:pointer-events-none disabled:opacity-40"
             >
-              <Copy className="h-3.5 w-3.5 text-emerald-500" />
-              复制给网页 AI
+              <Copy className="h-3.5 w-3.5 text-ink-secondary" />
+              {t.copyWebAi}
             </button>
           </>
         ) : (
@@ -407,24 +431,22 @@ export function InputPanel({
               type="button"
               onClick={onRunPrimary}
               disabled={!value.trim()}
-              className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-emerald-500 disabled:pointer-events-none disabled:opacity-45"
+              className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-ink-primary px-4 text-xs font-medium text-surface-1 transition hover:opacity-90 disabled:pointer-events-none disabled:opacity-40"
             >
-              <Sparkles className="h-4 w-4" />
-              {hasApiReady ? 'AI 诊断并重构' : '配置 Key 后运行'}
+              {hasApiReady ? t.runByok : t.runByokNeedKey}
             </button>
             <button
               type="button"
               onClick={onApplyAllFixes}
               disabled={!value.trim() || fixableCount === 0}
-              title="使用本地规则直接原地修复可自动修复项"
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-2 px-3.5 text-sm font-medium text-ink-primary transition hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-45"
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-1 px-3.5 text-xs font-medium text-ink-primary transition hover:bg-surface-2 disabled:pointer-events-none disabled:opacity-40"
             >
-              <Wand2 className="h-4 w-4 text-emerald-500" />
-              本地修复
+              <Wand2 className="h-3.5 w-3.5 text-ink-secondary" />
+              {t.localFixBtn}
             </button>
           </>
         )}
       </div>
-    </section>
+    </div>
   );
 }

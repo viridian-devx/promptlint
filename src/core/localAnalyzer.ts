@@ -1,101 +1,293 @@
+import { tidyPunctuation } from './fixer';
+import { detectPromptLocale } from './i18n';
 import { computeLocalScore, runLocalLint } from './rules';
 import { extractPlaceholders } from './tokens';
-import type { DiagnosisResult, PromptIssue, Scenario } from './types';
+import type { DiagnosisResult, Locale, PromptIssue, Scenario } from './types';
 
-const STRIP_PATTERNS: RegExp[] = [
-  /你好[呀啊吗]?[，,！!]*\s*/g,
-  /请问你能/g,
-  /麻烦你/g,
-  /你是一个(?:拥有)?\s*\d+\s*年(?:以上)?经验的[^，。；\n]{0,16}[，,。！!]?\s*/g,
-  /请你?扮演一位资深的[^，。；\n]{0,16}[，,。！!]?\s*/g,
-  /作为一名资深的[^，。；\n]{0,16}[，,。！!]?\s*/g,
-  /世界顶级(?:的)?|全球顶尖(?:的)?|行业天花板|大师级(?:别)?/g,
-  /请你?认真思考[，,。！!]?\s*/g,
-  /请你?仔细思考[，,。！!]?\s*/g,
-  /请你?深呼吸[，,。！!]?\s*/g,
-  /深呼吸一下[，,。！!]?\s*/g,
-  /一步一步(?:地)?思考[，,。！!]?\s*/g,
-  /这对我非常重要[，,。！!]?\s*/g,
-  /谢谢[你呀]?[！!。]*/g,
-  /非常感谢[！!。]*/g,
-  /尽量/g,
-  /尽可能(?:全面)?/g,
-  /详细一点|详尽一点|不要遗漏任何细节/g,
-  /差不多就行|差不多|大概/g,
-  /好好(?:写|改|看|弄|分析|整理)?/g,
-  /最好/g,
-  /专业一点|高级一点/g,
-  /act as (?:a|an) (?:world[- ]class|senior|expert)[^.,;\n]{0,36}[.,;]?\s*/gi,
-  /with \d+\+?\s*years? of experience[.,;]?\s*/gi,
-  /take a deep breath[.,!]?\s*/gi,
-  /this is very important to me[.,!]?\s*/gi,
-  /please do your best[.,!]?\s*/gi,
-];
+type IntentKind =
+  | 'debug'
+  | 'refactor'
+  | 'summarize'
+  | 'rewrite'
+  | 'email'
+  | 'translate'
+  | 'compare'
+  | 'explain'
+  | 'general';
 
-const SCENARIO_CONCISE_SUFFIX: Record<Scenario, string> = {
-  general: '分 3–5 点直答，省略寒暄，不确定处直说。',
-  coding: '先给根因，再给最小修复代码；勿臆测未提供环境。',
-  analysis: '仅依据原文提炼：结论 + 要点列表，未提及处标注[未说明]。',
-  writing: '保留全部事实与数据，去掉套话，直接输出终稿。',
-};
-
-const SCENARIO_STRICT_TEMPLATE: Record<
-  Scenario,
-  { constraints: string[]; format: string }
-> = {
-  general: {
-    constraints: [
-      '不确定或缺少前提之处直接指出并列出待确认项，严禁编造',
-      '删除开场寒暄、自我介绍与收尾客套总结',
-      '每条建议需可执行，避免空洞形容词',
-    ],
-    format: '先用 1 句给出核心结论，再用编号列表分点说明（≤ 5 条，每条 ≤ 40 字）。',
-  },
-  coding: {
-    constraints: [
-      '禁止臆测未提供的语言版本、依赖版本或运行环境；缺失时先提问标注',
-      '仅修复与问题直接相关的代码，禁止无理由重构无关逻辑',
-      '禁止空泛解释与客套开场白',
-    ],
-    format: '① 根因（1–2 句）→ ② 最小改动代码块 / diff → ③ 边界风险与验证命令（≤ 3 条）。',
-  },
-  analysis: {
-    constraints: [
-      '严格仅基于给定材料作答；原文未提及的信息统一标注 [未说明]，禁止脑补',
-      '区分「原文事实」与「推断判断」，避免迎合性表达',
-      '省略背景复述与客套开场白',
-    ],
-    format: '① 一句话结论 → ② 关键发现表格（维度 | 依据原文 | 风险/缺口）→ ③ 待核实问题（≤ 3 条）。',
-  },
-  writing: {
-    constraints: [
-      '完整保留原始事实、金额、日期与专有名词，严禁擅自虚构承诺',
-      '禁用夸张形容词与空洞客套句（如“非常荣幸”“敬请悉知”等）',
-      '直接输出可发送成稿，不附带多版寒暄说明',
-    ],
-    format: '明确结构（主题/标题 + 正文分段 + 清晰行动项与截止时间），正文控制在目标字数上限内。',
-  },
-};
-
-function cleanPromptText(input: string): string {
-  let text = input.trim();
-  for (const pattern of STRIP_PATTERNS) {
-    text = text.replace(pattern, '');
+function detectIntent(text: string, scenario: Scenario): IntentKind {
+  if (/报错|bug|error|exception|stack|crash|调试|修复|debug|fix\b|fails?/i.test(text)) {
+    return 'debug';
   }
-  // Clean orphaned punctuation & duplicated whitespace
-  text = text
-    .replace(/[，,]{2,}/g, '，')
-    .replace(/[。]{2,}/g, '。')
-    .replace(/^[，,、。\s]+/, '')
-    .replace(/[，,、]+$/g, '')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-  return text || input.trim();
+  if (/重构|refactor|优化代码|clean up|performance|性能/i.test(text)) {
+    return 'refactor';
+  }
+  if (/翻译|translate/i.test(text)) {
+    return 'translate';
+  }
+  if (/邮件|email|催款|follow[- ]up|reply to|致歉|通知函/i.test(text)) {
+    return 'email';
+  }
+  if (/对比|比较|compare|vs\b|trade[- ]off|差异/i.test(text)) {
+    return 'compare';
+  }
+  if (/润色|改写|文案|落地页|rewrite|polish|copy|landing page|edit this/i.test(text)) {
+    return 'rewrite';
+  }
+  if (/总结|摘要|提炼|财报|报告|分析|summarize|summary|analyze|report|findings/i.test(text)) {
+    return 'summarize';
+  }
+  if (/解释|原理|是什么|怎么理解|explain|how does|why does/i.test(text)) {
+    return 'explain';
+  }
+  if (scenario === 'coding') return 'debug';
+  if (scenario === 'analysis') return 'summarize';
+  if (scenario === 'writing') return 'rewrite';
+  return 'general';
 }
 
-function summarizeLocalResult(score: number, issues: PromptIssue[]): string {
+const FLUFF_STRIP_PATTERNS: RegExp[] = [
+  /你好[呀啊吗]?[，,！!]*\s*/g,
+  /请问你能|请问可以|麻烦你(?:帮我)?/g,
+  /你是一个(?:拥有)?\s*\d+\s*年(?:以上)?经验的[^，。；\n]{0,18}[，,。！!]?\s*/g,
+  /拥有\s*\d+\s*年(?:以上)?(?:实战|工作|行业)?经验的[^，。；\n]{0,14}[，,。！!]?\s*/g,
+  /请你?扮演一位?(?:资深的|顶级的|专业的|经验丰富的)?[^，。；\n]{0,14}(?:专家|工程师|顾问|导师|分析师|大师|作家|架构师)[，,。！!]?\s*/g,
+  /作为一名(?:资深的|顶级的|专业的)?[^，。；\n]{0,14}(?:专家|工程师|顾问|分析师|作家|架构师)[，,。！!]?\s*/g,
+  /世界顶级(?:的)?|全球顶尖(?:的)?|行业天花板|大师级(?:别)?|业界权威|殿堂级/g,
+  /请你?(?:认真|仔细|深入|好好)思考[，,。！!]?\s*/g,
+  /请你?深呼吸[，,。！!]?\s*|深呼吸一下[，,。！!]?\s*/g,
+  /一步一步(?:地)?思考[，,。！!]?\s*|慢慢想[，,。！!]?\s*/g,
+  /这对我(?:非常|特别|真的)重要[，,。！!]?\s*|拜托了?|帮大忙了?|感激不尽/g,
+  /谢谢[你呀]?[！!。]*|非常感谢[！!。]*|先谢过(?:了)?/g,
+  /众所周知[，,]?|顺便问一下[，,]?|顺便说一下[，,]?|如果方便的话[，,]?/g,
+  /尽量|尽可能(?:全面)?|越详细越好/g,
+  /详细一点|详尽一点|不要遗漏任何细节|丰富一点/g,
+  /差不多(?:就行)?|大概|大致上?|随便说说/g,
+  /好好(?:写|改|看|弄|分析|整理)?|认真(?:看|写|检查)|用心/g,
+  /最好|专业一点|高级一点|有深度(?:一点)?|大气一点/g,
+  // EN
+  /\b(?:hi|hello|hey)(?: there)?[!,.]*\s+/gi,
+  /(?:you are|act as) (?:a|an) (?:world[- ]class|senior|expert|seasoned|top[- ]tier|experienced|master)[^.,;\n]{0,80}(?:[.,;]\s*|$)/gi,
+  /with \d+\+?\s*years? of (?:hands-on |industry )?experience[.,;]?\s*/gi,
+  /take a deep breath[.,!]?\s*/gi,
+  /think (?:very carefully|hard|step[- ]by[- ]step)[.,!]?\s*/gi,
+  /this is (?:very|extremely|super|really) important(?: to me)?[.,!]?\s*/gi,
+  /please do your (?:very )?best[.,!]?\s*/gi,
+  /\b(?:could|would|can) you please\b\s*/gi,
+  /\bi would (?:really |greatly )?appreciate(?: it)?(?: if you)?\b\s*/gi,
+  /\bi need you to\b\s*/gi,
+  /\bthank(?:s| you)(?: (?:so much|very much|in advance))?[!.]*/gi,
+  /\b(?:as much as possible|if possible|maybe|perhaps|kind of|sort of|as detailed as possible|very detailed|don't miss anything)\b/gi,
+  /\bkindly\b\s*/gi,
+];
+
+function stripNoisePreserveCode(raw: string, locale: Locale): string {
+  // Temporarily pull fenced code blocks out so we never mutate code inside them
+  const codeBlocks: string[] = [];
+  let text = raw.replace(/```[\s\S]*?```/g, (block) => {
+    const token = `__CODE_BLOCK_${codeBlocks.length}__`;
+    codeBlocks.push(block);
+    return token;
+  });
+
+  for (const pattern of FLUFF_STRIP_PATTERNS) {
+    text = text.replace(pattern, '');
+  }
+  text = tidyPunctuation(text);
+  if (locale === 'en' && /^[a-z]/.test(text)) {
+    text = `${text[0].toUpperCase()}${text.slice(1)}`;
+  }
+
+  codeBlocks.forEach((block, i) => {
+    text = text.replace(`__CODE_BLOCK_${i}__`, block);
+  });
+  return text || raw.trim();
+}
+
+const INTENT_CONCISE_TAILS: Record<Locale, Record<IntentKind, string>> = {
+  zh: {
+    debug: '先给根因，再给最小 diff，禁改无关代码。',
+    refactor: '仅优化目标问题，保持对外行为不变；输出 diff 与风险点。',
+    summarize: '仅据原文总结关键要点与风险，未提及标[未说明]；表格输出。',
+    rewrite: '删空话、留事实，面向目标读者输出终稿。',
+    email: '礼貌客观且节点明确，禁虚构条款；含主题行，正文 ≤160 字。',
+    translate: '准确直译术语一致，禁臆测意译；仅输出译文。',
+    compare: '按维度输出 Markdown 对比表与一句话选型建议。',
+    explain: '先给 1 句直觉结论，再分 3 点说明关键机制。',
+    general: '分 3–5 点直答，省略寒暄，不确定处直说。',
+  },
+  en: {
+    debug: 'Output 1-line root cause + minimal diff; touch nothing unrelated.',
+    refactor: 'Keep behavior identical; output minimal diff and key trade-offs.',
+    summarize: 'Use source text only; mark gaps [not stated]; return a concise table.',
+    rewrite: 'Cut fluff, keep all facts, and output the tightened final draft.',
+    email: 'Courteous, blame-free, explicit deadline; no invented terms; ≤ 150 words.',
+    translate: 'Preserve terms and tone accurately; output translation only.',
+    compare: 'Return a Markdown comparison table plus a 1-line recommendation.',
+    explain: '1-line intuition first, then 3 crisp points on how it works.',
+    general: 'Answer in 3–5 concise bullets; skip preamble and flag unknowns.',
+  },
+};
+
+const INTENT_STRICT_SPECS: Record<
+  Locale,
+  Record<IntentKind, { constraints: string[]; format: string }>
+> = {
+  zh: {
+    debug: {
+      constraints: [
+        '仅基于给定代码与报错诊断，禁止臆测未提供的语言/依赖版本',
+        '信息不足时先列出 ≤ 3 个待确认问题，禁止盲猜修复',
+        '仅做解决根因的最小改动，禁止无关重构或样式调整',
+      ],
+      format: '① 根因定位（1–2 句）\n② 最小修复（unified diff 代码块）\n③ 验证步骤（≤ 3 条）',
+    },
+    refactor: {
+      constraints: [
+        '保持原有输入输出与边界行为完全一致，禁止顺带修改无关模块',
+        '未提供的依赖或运行环境先标注待确认，禁止凭空假设',
+        '省略寒暄与泛化设计模式科普',
+      ],
+      format: '① 改动要点（≤ 3 条）\n② 重构 diff 代码块\n③ 回归风险与测试建议（≤ 3 条）',
+    },
+    summarize: {
+      constraints: [
+        '严格仅使用给定材料；原文未提及项统一标注 [未说明]，严禁编造数字',
+        '区分「原文事实」与「推断判断」，避免迎合性总结',
+        '省略背景复述与客套开场白',
+      ],
+      format: '① 一句话结论（≤ 40 字）\n② 关键发现表（维度 | 依据原文 | 风险/缺口）\n③ 待核实问题（≤ 3 条）',
+    },
+    rewrite: {
+      constraints: [
+        '保留全部原始事实、数据、功能与专有名词，严禁虚构卖点或案例',
+        '禁用夸张形容词与营销套话（如“赋能/颠覆/世界级”）',
+        '直接输出终稿，不附带客套开场白',
+      ],
+      format: '① 标题/核心主张（1 句）\n② 改写正文（控制在目标长度上限内）\n③ 关键改动说明（≤ 3 条）',
+    },
+    email: {
+      constraints: [
+        '策略为「礼貌客观 + 节点明确」，不使用指责措辞也不弱化关键期限',
+        '严禁擅自虚构违约金、法律威胁或未确认承诺',
+        '完整保留所有金额、日期、单号等占位符与事实',
+      ],
+      format: '主题行 + 正文（≤ 160 字，分 3 短段：事实 → 关键信息 → 明确行动与截止时间）',
+    },
+    translate: {
+      constraints: [
+        '忠实传达原意，专有名词与术语保持全文一致',
+        '不增删观点、不加多余解释性括号注释',
+        '直接输出译文，省略寒暄',
+      ],
+      format: '直接输出完整译文；仅在出现多义术语时于文末附 ≤ 3 条注释。',
+    },
+    compare: {
+      constraints: [
+        '各选项采用同一评估口径，禁止偏袒或忽略关键缺点',
+        '不确定或缺失数据标注 [待核实]，严禁编造参数',
+        '省略客套开场白',
+      ],
+      format: '① Markdown 对比表（维度 | 选项 A | 选项 B | 依据）\n② 适用场景结论（≤ 3 条）',
+    },
+    explain: {
+      constraints: [
+        '区分核心机制与边缘细节，禁用空洞类比灌水',
+        '不确定处明确标注前提条件，严禁编造',
+        '省略寒暄与结尾总结套话',
+      ],
+      format: '① 一句话直觉定义\n② 关键机制分点说明（≤ 4 条）\n③ 常见误区或边界条件（≤ 2 条）',
+    },
+    general: {
+      constraints: [
+        '不确定或缺少前提之处直接指出并列出待确认项，严禁编造',
+        '省略客套开场白与收尾总结',
+        '每条建议必须具体可执行，避免空洞形容词',
+      ],
+      format: '① 核心结论（1 句）\n② 编号要点（≤ 5 条，每条 ≤ 40 字）',
+    },
+  },
+  en: {
+    debug: {
+      constraints: [
+        'Diagnose strictly from provided code/errors; do not guess framework or dependency versions.',
+        'If critical context is missing, list ≤ 3 clarifying questions before guessing a fix.',
+        'Minimal diff only — do not refactor unrelated logic or formatting.',
+      ],
+      format: '1. Root cause (1–2 lines)\n2. Minimal fix (unified diff code block)\n3. Regression checks (≤ 3 bullets)',
+    },
+    refactor: {
+      constraints: [
+        'Preserve existing external behavior and edge cases; leave unrelated modules untouched.',
+        'Flag assumptions about runtime/dependencies rather than guessing.',
+        'Skip greetings and generic textbook explanations.',
+      ],
+      format: '1. Key changes (≤ 3 bullets)\n2. Minimal diff block\n3. Risks & verification steps (≤ 3 bullets)',
+    },
+    summarize: {
+      constraints: [
+        'Use only the provided source text; label missing facts [not stated] and never invent metrics.',
+        'Separate grounded facts from inferences; avoid sycophantic framing.',
+        'Skip background recaps and conversational preambles.',
+      ],
+      format: '1. One-line takeaway (≤ 25 words)\n2. Evidence table (Dimension | Fact | Quote / Gap)\n3. Open questions (≤ 3)',
+    },
+    rewrite: {
+      constraints: [
+        'Preserve all source facts, numbers, and product terms; never invent testimonials or claims.',
+        'Ban hype adjectives and cliché filler (e.g., “revolutionary”, “game-changing”).',
+        'Output the draft directly without chatty commentary.',
+      ],
+      format: '1. Headline / core claim\n2. Rewritten copy (within word cap)\n3. Key edits (≤ 3 short bullets)',
+    },
+    email: {
+      constraints: [
+        'Use courteous, blame-free wording paired with an unambiguous deadline and next action.',
+        'Do not invent late fees, legal threats, or unconfirmed commitments.',
+        'Preserve every amount, invoice ID, and date placeholder verbatim.',
+      ],
+      format: 'Subject line + body (≤ 150 words across 3 short paragraphs: facts → key details → clear call to action)',
+    },
+    translate: {
+      constraints: [
+        'Preserve meaning, register, and terminology consistently throughout.',
+        'Do not add commentary or omit clauses.',
+        'Output the translation only; skip preambles.',
+      ],
+      format: 'Translated text only (optional ≤ 3 term notes at the end if ambiguous).',
+    },
+    compare: {
+      constraints: [
+        'Evaluate every option against identical criteria; avoid bias or hand-waving.',
+        'Mark missing/uncertain benchmarks [unverified]; never fabricate numbers.',
+        'Skip introductory filler.',
+      ],
+      format: '1. Markdown table (Criterion | Option A | Option B | Basis)\n2. Best-fit verdict (≤ 3 lines)',
+    },
+    explain: {
+      constraints: [
+        'Focus on core mechanics over filler analogies; flag simplifying assumptions.',
+        'Do not fabricate references or edge-case behavior.',
+        'Skip greetings and wrap-up recaps.',
+      ],
+      format: '1. One-line intuition\n2. Core mechanism (≤ 4 bullets)\n3. Common pitfall / boundary (≤ 2 bullets)',
+    },
+    general: {
+      constraints: [
+        'Flag unknowns and missing prerequisites explicitly; never fabricate facts.',
+        'Skip greetings, filler, and wrap-up summaries.',
+        'Keep every recommendation concrete and actionable.',
+      ],
+      format: '1. Core answer (1 line)\n2. Numbered points (≤ 5 bullets, ≤ 25 words each)',
+    },
+  },
+};
+
+function summarizeLocalResult(
+  locale: Locale,
+  score: number,
+  issues: PromptIssue[],
+): string {
   const counts = {
     conflict: issues.filter((i) => i.type === 'conflict').length,
     redundant: issues.filter((i) => i.type === 'redundant_fluff').length,
@@ -105,6 +297,18 @@ function summarizeLocalResult(score: number, issues: PromptIssue[]): string {
     ).length,
   };
 
+  if (locale === 'en') {
+    const parts: string[] = [];
+    if (counts.conflict > 0) parts.push(`${counts.conflict} conflict${counts.conflict > 1 ? 's' : ''}`);
+    if (counts.redundant > 0) parts.push(`${counts.redundant} fluff`);
+    if (counts.vague > 0) parts.push(`${counts.vague} vague`);
+    if (counts.missing > 0) parts.push(`${counts.missing} missing guardrail${counts.missing > 1 ? 's' : ''}`);
+    if (parts.length === 0) {
+      return `Scored ${score}/100 natively — crisp structure and clear boundaries.`;
+    }
+    return `Found ${parts.join(', ')}. Tighten phrasing and lock output constraints.`;
+  }
+
   const parts: string[] = [];
   if (counts.conflict > 0) parts.push(`${counts.conflict} 处冲突`);
   if (counts.redundant > 0) parts.push(`${counts.redundant} 处冗余`);
@@ -112,18 +316,22 @@ function summarizeLocalResult(score: number, issues: PromptIssue[]): string {
   if (counts.missing > 0) parts.push(`${counts.missing} 项边界缺失`);
 
   if (parts.length === 0) {
-    return `静态规则初评 ${score} 分，表达相对紧凑；可接入 LLM 做深度语义诊断。`;
+    return `原生规则评分 ${score} 分，表达紧凑、边界清晰。`;
   }
-  return `检测到 ${parts.join('、')}，建议脱水去噪并补齐输出约束。`;
+  return `检出 ${parts.join('、')}，建议一键修复去噪并补齐约束。`;
 }
 
 /**
- * Pure deterministic local PromptLint engine (zero API key required).
- * Always clearly labeled as `local` source in the UI.
+ * Bilingual 3-stage deterministic Native Prompt Compiler (zero API key required).
  */
-export function runLocalDiagnosis(rawInput: string, scenario: Scenario): DiagnosisResult {
+export function runLocalDiagnosis(
+  rawInput: string,
+  scenario: Scenario,
+  uiLocale: Locale = 'zh',
+): DiagnosisResult {
   const input = rawInput.trim();
-  const hints = runLocalLint(input, scenario);
+  const promptLocale = detectPromptLocale(input, uiLocale);
+  const hints = runLocalLint(input, scenario, uiLocale);
   const score = computeLocalScore(input, hints);
 
   const severityOrder: Record<PromptIssue['type'], number> = {
@@ -144,26 +352,45 @@ export function runLocalDiagnosis(rawInput: string, scenario: Scenario): Diagnos
     }))
     .sort((a, b) => severityOrder[a.type] - severityOrder[b.type]);
 
-  const coreCleaned = cleanPromptText(input);
-  const conciseEnding = /[。！？.!?]$/.test(coreCleaned) ? '' : '。';
-  const optimizedConcise = `${coreCleaned}${conciseEnding}${SCENARIO_CONCISE_SUFFIX[scenario]}`;
+  const intent = detectIntent(input, scenario);
+  const cleaned = stripNoisePreserveCode(input, promptLocale);
+  const endPunct =
+    promptLocale === 'en'
+      ? /[.!?]$/.test(cleaned)
+        ? ''
+        : '. '
+      : /[。！？.!?]$/.test(cleaned)
+        ? ''
+        : '。';
 
-  const tpl = SCENARIO_STRICT_TEMPLATE[scenario];
+  const optimizedConcise = `${cleaned}${endPunct}${INTENT_CONCISE_TAILS[promptLocale][intent]}`;
+
+  const spec = INTENT_STRICT_SPECS[promptLocale][intent];
   const placeholders = extractPlaceholders(input);
-  const placeholderLine =
-    placeholders.length > 0 ? `\n- 原样保留占位符：${placeholders.join('、')}` : '';
+  const phLine =
+    placeholders.length > 0
+      ? promptLocale === 'en'
+        ? `\n- Preserve placeholders verbatim: ${placeholders.join(', ')}`
+        : `\n- 原样保留占位符：${placeholders.join('、')}`
+      : '';
 
-  const optimizedStrict = `任务目标：${coreCleaned}${conciseEnding}
+  const conflictRules = hints
+    .filter((h) => h.type === 'conflict')
+    .map((h) =>
+      promptLocale === 'en'
+        ? `\n- Resolve conflict (${h.label}): ${h.suggestion}`
+        : `\n- 消解冲突（${h.label}）：${h.suggestion}`,
+    )
+    .join('');
 
-约束条件：
-${tpl.constraints.map((c) => `- ${c}`).join('\n')}${placeholderLine}
-
-输出格式：
-${tpl.format}`;
+  const optimizedStrict =
+    promptLocale === 'en'
+      ? `Task: ${cleaned}${endPunct.trim()}\n\nConstraints:\n${spec.constraints.map((c) => `- ${c}`).join('\n')}${conflictRules}${phLine}\n\nOutput Format:\n${spec.format}`
+      : `任务目标：${cleaned}${endPunct}\n\n约束条件：\n${spec.constraints.map((c) => `- ${c}`).join('\n')}${conflictRules}${phLine}\n\n输出格式：\n${spec.format}`;
 
   return {
     score,
-    summary: summarizeLocalResult(score, issues),
+    summary: summarizeLocalResult(promptLocale, score, issues),
     issues,
     optimized_concise: optimizedConcise,
     optimized_strict: optimizedStrict,
