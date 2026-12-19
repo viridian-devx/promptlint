@@ -190,7 +190,7 @@ export function CompareModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-xl border border-line-strong bg-surface-1 shadow-2xl animate-panel-in">
+      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl border border-line-strong bg-surface-1 shadow-2xl animate-panel-in">
         <div className="flex items-start justify-between border-b border-line-subtle px-5 py-4">
           <div>
             <h2
@@ -284,7 +284,7 @@ export function CompareModal({
                 (!includeLocal && selectedIds.length === 0 && parsedExtraModels.length === 0)
               }
               onClick={() => void handleRunCompare()}
-              className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md bg-ink-primary px-4 text-xs font-medium text-surface-1 transition hover:opacity-90 disabled:opacity-40"
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand px-4 text-xs font-medium text-white shadow-brand transition hover:bg-brand-hover disabled:opacity-40"
             >
               {running ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

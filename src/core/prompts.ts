@@ -9,12 +9,18 @@ const SCENARIO_FOCUS: Record<Locale, Record<Scenario, string>> = {
     coding: `场景侧重【代码开发】：
 - 检查是否缺失语言/框架/版本环境、复现条件、报错信息或是否允许重构无关代码。
 - 严谨版需加入“禁止臆测未提供的依赖版本或 API”、“优先最小改动 / 输出 diff”与“说明验证方式”。`,
+    agent: `场景侧重【Agent / 系统提示词】：
+- 检查是否缺少权限边界、防 Prompt 注入隔离规则、工具失败兜底、拒答策略与终止条件。
+- 严谨版需显式区分系统指令与不可信外部数据，并给出结构化响应协议。`,
     analysis: `场景侧重【分析总结】：
 - 检查是否缺失分析维度、判断口径、证据引用要求与篇幅上限。
 - 严谨版需加入“仅基于给定材料，未提及项标注[未说明]，禁止外部脑补或迎合结论”以及结构化表格/分点格式。`,
     writing: `场景侧重【写作润色】：
 - 检查是否缺失受众身份、语气边界（如避免空洞自相矛盾的“既委婉又强硬”）、核心信息与字数上限。
 - 严谨版需加入“保留所有原始事实/数字/日期，禁止空洞套话与夸张形容词”以及明确结构。`,
+    academic: `场景侧重【学术研究】：
+- 检查是否缺少防伪造文献/DOI 约束、方法局限性说明或出现绝对化夸张表达。
+- 严谨版需加入“严禁编造文献/作者/统计值，未核实标注 [citation needed]”。`,
   },
   en: {
     general: `Scenario focus [General Q&A]:
@@ -23,12 +29,18 @@ const SCENARIO_FOCUS: Record<Locale, Record<Scenario, string>> = {
     coding: `Scenario focus [Coding]:
 - Check for missing runtime/library versions, repro context, error text, or scope lock.
 - Strict spec must include “do not guess dependency versions”, “minimal diff only”, and verification steps.`,
+    agent: `Scenario focus [Agent / System Prompt]:
+- Check for missing permission boundaries, prompt-injection isolation, tool-failure fallbacks, refusal rules, and stop conditions.
+- Strict spec must separate trusted rules from untrusted user/tool content and define an explicit response schema.`,
     analysis: `Scenario focus [Analysis]:
 - Check for missing evaluation criteria, citation rules, and length bounds.
 - Strict spec must include “use provided text only; mark gaps [not stated]” and structured tables/bullets.`,
     writing: `Scenario focus [Writing]:
 - Check for missing target reader, conflicting tone adjectives, key facts, and word caps.
 - Strict spec must include “preserve all facts/numbers/dates; ban hype clichés” and explicit structure.`,
+    academic: `Scenario focus [Academic]:
+- Check for missing citation-grounding rules, limitations framing, or overclaiming prose.
+- Strict spec must forbid fabricating citations/DOIs/p-values and tag gaps [citation needed].`,
   },
 };
 

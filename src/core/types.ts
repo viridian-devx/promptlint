@@ -1,6 +1,6 @@
 export type Locale = 'zh' | 'en';
 
-export type Scenario = 'general' | 'coding' | 'analysis' | 'writing';
+export type Scenario = 'general' | 'coding' | 'agent' | 'analysis' | 'writing' | 'academic';
 
 export type IssueType =
   | 'vague_term'          // 模糊词 / Vague qualifiers
@@ -91,7 +91,7 @@ export type ThemeMode = 'dark' | 'light';
 
 export type EngineMode = 'native' | 'byok';
 
-export type OutputTab = 'concise' | 'strict' | 'diff';
+export type OutputTab = 'issues' | 'concise' | 'strict' | 'diff';
 export type DiffTarget = 'concise' | 'strict';
 export type DiffGranularity = 'word' | 'char';
 export type DiffLayout = 'unified' | 'split';

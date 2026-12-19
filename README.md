@@ -18,8 +18,8 @@ PromptLint never forces an API key or locks features behind a server. It runs ou
 ## Key Features
 
 - **Full Bilingual UI & Engine (`EN` / `中文`)**: Instant language switcher in the header (persisted in `localStorage`). Both the interface, samples, lint diagnostics, fixer patches, compiler outputs, and Markdown exports work natively in English and Simplified Chinese — and prompt language is auto-detected independently of the UI locale.
-- **IDE-Grade Minimalist Interface**: Calm Graphite (dark) and Warm Paper (light) themes with a line-numbered prompt editor, single hairline-divided diagnostics list, tabular clarity score meter, and crisp word/char inline or split Diff views.
-- **Zero-Key Immediate Value**: 4 curated anti-pattern samples in both languages (`Vague Ask`, `Code Debug`, `Report Audit`, `Payment Email`) plus full offline compilation for custom prompts.
+- **6 Specialized Scenarios & Samples**: `General`, `Code`, `Agent` (prompt-injection isolation, tool-failure fallback, structured schema), `Analysis`, `Writing`, and `Academic` (no fabricated DOIs/citations, neutral tone). Each scenario ships with a curated bilingual sample.
+- **Studio Craft UI**: Velvety obsidian dark mode and crisp gallery light mode with a circular clarity ring gauge, single unified `Issues | Concise | Strict Spec | Diff` inspector above the fold, and collapsible Guardrail Blocks.
 - **Real-Time Static Checks & One-Click `--fix`**:
   - Detects vague qualifiers, fake personas, conversational filler, pep talk, 6 logical conflict pairs (length, tone, scope, audience, factuality, format), missing target reader, wall-of-text run-ons, and missing guardrails/formats.
   - Safely masks fenced ```` ``` ```` code blocks so code samples are never falsely flagged.

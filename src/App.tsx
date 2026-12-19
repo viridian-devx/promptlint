@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CompareModal } from './components/CompareModal';
-import { DiagnosisPanel } from './components/DiagnosisPanel';
 import { Header } from './components/Header';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { InputPanel } from './components/InputPanel';
-import { OutputPanel } from './components/OutputPanel';
+import { InspectorPanel } from './components/InspectorPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { Toast, type ToastMessage, type ToastTone } from './components/Toast';
 import { EXAMPLE_PROMPTS } from './core/examples';
@@ -46,6 +45,7 @@ import type {
   HistoryItem,
   Locale,
   LocalHint,
+  OutputTab,
   PromptIssue,
   Scenario,
   ThemeMode,
@@ -83,6 +83,7 @@ export default function App() {
   const [resultSource, setResultSource] = useState<AnalysisSource | null>('example');
   const [resultModel, setResultModel] = useState<string | undefined>(undefined);
   const [resultUsage, setResultUsage] = useState<AnalysisUsage | undefined>(undefined);
+  const [inspectorTab, setInspectorTab] = useState<OutputTab>('issues');
 
   const [isLoading, setIsLoading] = useState(false);
   const [highlightedQuote, setHighlightedQuote] = useState<string | null>(null);
@@ -142,7 +143,6 @@ export default function App() {
   const handleToggleLocale = useCallback(() => {
     setLocale((prev) => {
       const next: Locale = prev === 'zh' ? 'en' : 'zh';
-      // Smoothly swap active built-in example to the matching language
       if (activeExampleId) {
         const ex = EXAMPLE_PROMPTS.find((e) => e.id === activeExampleId);
         if (ex) {
@@ -168,6 +168,7 @@ export default function App() {
       setResultModel(undefined);
       setResultUsage(undefined);
       setHighlightedQuote(null);
+      setInspectorTab('issues');
     },
     [locale],
   );
@@ -188,6 +189,7 @@ export default function App() {
     setResultModel(undefined);
     setResultUsage(undefined);
     setHighlightedQuote(null);
+    setInspectorTab('issues');
   }, []);
 
   const recordHistory = useCallback(
@@ -216,6 +218,7 @@ export default function App() {
     setResultModel(undefined);
     setResultUsage({ latencyMs });
     setHighlightedQuote(null);
+    setInspectorTab(localResult.issues.length > 0 ? 'issues' : 'concise');
 
     recordHistory({
       input: trimmed,
@@ -259,6 +262,7 @@ export default function App() {
       setResultSource('llm');
       setResultModel(apiConfig.model);
       setResultUsage(resp.usage);
+      setInspectorTab('concise');
 
       recordHistory({
         input: trimmed,
@@ -313,8 +317,8 @@ export default function App() {
       score: afterDiag.score,
       summary:
         locale === 'en'
-          ? `Applied ${appliedCount} native fix${appliedCount === 1 ? '' : 'es'} — clarity is now ${afterDiag.score}/100. Review changes in Diff.`
-          : `已原地修复 ${appliedCount} 项本地问题，当前评分 ${afterDiag.score} 分；Diff 视图保留修改前原文。`,
+          ? `Applied ${appliedCount} native fix${appliedCount === 1 ? '' : 'es'} — clarity jumped to ${afterDiag.score}/100.`
+          : `已原地修复 ${appliedCount} 项问题，清晰度升至 ${afterDiag.score} 分。`,
       issues: afterDiag.issues,
       optimized_concise: fixed,
       optimized_strict: strictRef,
@@ -328,6 +332,7 @@ export default function App() {
     setResultModel(undefined);
     setResultUsage({ latencyMs: 0 });
     setHighlightedQuote(null);
+    setInspectorTab('diff');
 
     recordHistory({
       input: before,
@@ -355,18 +360,11 @@ export default function App() {
       setActiveExampleId(null);
       setAnalyzedInput(before);
       setInput(fixed);
-      setResult({
-        ...afterDiag,
-        optimized_concise: fixed,
-      });
+      setResult({ ...afterDiag, optimized_concise: fixed });
       setResultSource('local');
       setResultModel(undefined);
       setHighlightedQuote(null);
-      showToast(
-        'success',
-        t.toasts.fixedOne(hint.label),
-        t.toasts.fixedOneScore(afterDiag.score),
-      );
+      showToast('success', t.toasts.fixedOne(hint.label), t.toasts.fixedOneScore(afterDiag.score));
     },
     [input, scenario, locale, showToast, t],
   );
@@ -385,10 +383,7 @@ export default function App() {
       setActiveExampleId(null);
       setAnalyzedInput(before);
       setInput(fixed);
-      setResult({
-        ...afterDiag,
-        optimized_concise: fixed,
-      });
+      setResult({ ...afterDiag, optimized_concise: fixed });
       setResultSource('local');
       setResultModel(undefined);
       setHighlightedQuote(null);
@@ -437,7 +432,7 @@ export default function App() {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-surface-0 text-ink-primary">
+    <div className="flex min-h-screen flex-col text-ink-primary">
       <Header
         locale={locale}
         onToggleLocale={handleToggleLocale}
@@ -453,10 +448,9 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      {/* Unified hairline-divided IDE workbench */}
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:grid lg:grid-cols-12 lg:border-x lg:border-line-subtle bg-surface-1">
-        <div className="lg:col-span-5 lg:border-r lg:border-line-subtle">
-          <div className="lg:sticky lg:top-12">
+      <main className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
+          <div className="lg:col-span-5">
             <InputPanel
               locale={locale}
               value={input}
@@ -481,44 +475,37 @@ export default function App() {
               highlightedQuote={highlightedQuote}
             />
           </div>
-        </div>
 
-        <div className="flex flex-col border-t border-line-subtle lg:col-span-7 lg:border-t-0">
-          <DiagnosisPanel
-            locale={locale}
-            result={result}
-            source={resultSource}
-            model={resultModel}
-            usage={resultUsage}
-            isLoading={isLoading}
-            onQuoteHover={setHighlightedQuote}
-            onFixIssue={handleFixIssue}
-            onFixAll={handleApplyAllFixes}
-            fixableCount={fixableCount}
-          />
-          <OutputPanel
-            locale={locale}
-            originalInput={analyzedInput}
-            scenario={scenario}
-            source={resultSource}
-            model={resultModel}
-            result={result}
-            onApplyToInput={(text) => {
-              setInput(text);
-              setActiveExampleId(null);
-              showToast('info', t.toasts.appliedBack, t.toasts.appliedBackDetail);
-            }}
-            onCopyMetaPrompt={() => void handleCopyMetaPrompt()}
-            onNotify={(title, detail) => showToast('success', title, detail)}
-          />
+          <div className="lg:col-span-7">
+            <InspectorPanel
+              locale={locale}
+              originalInput={analyzedInput}
+              scenario={scenario}
+              source={resultSource}
+              model={resultModel}
+              usage={resultUsage}
+              result={result}
+              isLoading={isLoading}
+              activeTab={inspectorTab}
+              onTabChange={setInspectorTab}
+              onQuoteHover={setHighlightedQuote}
+              onFixIssue={handleFixIssue}
+              onFixAll={handleApplyAllFixes}
+              fixableCount={fixableCount}
+              onApplyToInput={(text) => {
+                setInput(text);
+                setActiveExampleId(null);
+                showToast('info', t.toasts.appliedBack, t.toasts.appliedBackDetail);
+              }}
+              onCopyMetaPrompt={() => void handleCopyMetaPrompt()}
+              onNotify={(title, detail) => showToast('success', title, detail)}
+            />
+          </div>
         </div>
       </main>
 
-      <footer className="border-t border-line-subtle bg-surface-0 px-4 py-2.5">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between font-mono text-[11px] text-ink-muted">
-          <span>{t.footerLeft}</span>
-          <span>{t.footerRight}</span>
-        </div>
+      <footer className="py-5 text-center font-mono text-[11px] text-ink-muted">
+        {t.footerLeft} · {t.footerRight}
       </footer>
 
       <SettingsModal
@@ -549,6 +536,7 @@ export default function App() {
           setResultModel(item.model);
           setResultUsage(item.usage);
           setHighlightedQuote(null);
+          setInspectorTab('issues');
         }}
         onDelete={(id) => {
           setHistory((prev) => {
@@ -581,6 +569,7 @@ export default function App() {
           setResultSource(source);
           setResultModel(source === 'llm' ? model : undefined);
           setResultUsage(undefined);
+          setInspectorTab('concise');
           recordHistory({
             input: trimmed,
             scenario,

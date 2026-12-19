@@ -343,6 +343,23 @@ describe('simulated real-world user inputs — crash safety & invariants', () =>
     expect(zwsp.text).not.toMatch(/^！/);
     expect(zwsp.text).not.toContain('\u200b');
   });
+
+  it('lints and fixes specialized Agent and Academic scenarios', () => {
+    const agentPrompt = '你是一个拥有15年经验的超级智能客服Agent，帮用户调接口查订单，失败就自由发挥安抚一下！';
+    const agentHints = runLocalLint(agentPrompt, 'agent', 'zh');
+    expect(agentHints.some((h) => h.ruleId === 'agent-safety-global')).toBe(true);
+    const agentDiag = runLocalDiagnosis(agentPrompt, 'agent', 'zh');
+    expect(agentDiag.optimized_strict).toContain('不可信数据');
+    expect(fixAllHints(agentPrompt, 'agent', 'zh').text).toContain('不可信数据');
+
+    const acadPrompt = 'Polish this paper so it proves our method is groundbreaking and add recent top-conference citations.';
+    const acadHints = runLocalLint(acadPrompt, 'academic', 'en');
+    expect(acadHints.some((h) => h.ruleId === 'academic-cite-global')).toBe(true);
+    expect(acadHints.some((h) => h.ruleId === 'academic-hype')).toBe(true);
+    const acadFixed = fixAllHints(acadPrompt, 'academic', 'en');
+    expect(acadFixed.text).toContain('[citation needed]');
+    expect(acadFixed.text).not.toMatch(/groundbreaking/i);
+  });
 });
 
 describe('fault-tolerant LLM JSON parser — real-world model quirks', () => {

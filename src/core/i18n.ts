@@ -16,14 +16,18 @@ export const SCENARIO_LABELS: Record<
   zh: {
     general: { label: '通用', shortLabel: '通用', description: '日常问答、调研、方案拆解' },
     coding: { label: '代码', shortLabel: '代码', description: '排错调试、重构、接口实现' },
+    agent: { label: 'Agent', shortLabel: 'Agent', description: '系统提示词、工具调用、防注入边界' },
     analysis: { label: '分析', shortLabel: '分析', description: '长文提炼、报告研判、对比' },
     writing: { label: '写作', shortLabel: '写作', description: '邮件、文案、结构改写' },
+    academic: { label: '学术', shortLabel: '学术', description: '论文润色、文献综述、方法严谨性' },
   },
   en: {
     general: { label: 'General', shortLabel: 'General', description: 'Q&A, research, planning' },
-    coding: { label: 'Coding', shortLabel: 'Code', description: 'Debugging, refactor, API design' },
+    coding: { label: 'Code', shortLabel: 'Code', description: 'Debugging, refactor, API design' },
+    agent: { label: 'Agent', shortLabel: 'Agent', description: 'System prompts, tool rules, injection safety' },
     analysis: { label: 'Analysis', shortLabel: 'Analysis', description: 'Summaries, reports, comparisons' },
     writing: { label: 'Writing', shortLabel: 'Writing', description: 'Emails, copywriting, editing' },
+    academic: { label: 'Academic', shortLabel: 'Academic', description: 'Papers, literature review, rigor' },
   },
 };
 
@@ -117,9 +121,13 @@ export const UI_COPY = {
     fixWord: '建议',
     scoreLabels: { good: '清晰', mid: '待收紧', bad: '高噪' },
 
+    tabIssues: '问题',
     tabConcise: '精简版',
     tabStrict: '严谨版',
     tabDiff: 'Diff',
+    viewRewrite: '查看重构结果 →',
+    guardrailToggle: '约束积木',
+    samplesMenu: '样例',
     applyBack: '回填',
     applyBackTitle: '回填到左侧编辑器继续迭代或复测',
     sendWebAi: '网页 AI',
@@ -284,9 +292,13 @@ export const UI_COPY = {
     fixWord: 'Fix',
     scoreLabels: { good: 'Sharp', mid: 'Loose', bad: 'Noisy' },
 
+    tabIssues: 'Issues',
     tabConcise: 'Concise',
     tabStrict: 'Strict Spec',
     tabDiff: 'Diff',
+    viewRewrite: 'View rewrite →',
+    guardrailToggle: 'Guardrails',
+    samplesMenu: 'Samples',
     applyBack: 'Use',
     applyBackTitle: 'Load this version back into the editor to iterate or re-score',
     sendWebAi: 'Web AI',

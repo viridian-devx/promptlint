@@ -34,19 +34,27 @@ export default {
           3: 'rgb(var(--surface-3) / <alpha-value>)',
         },
         line: {
-          subtle: 'rgb(var(--line-rgb) / 0.085)',
-          strong: 'rgb(var(--line-rgb) / 0.16)',
+          subtle: 'rgb(var(--line-rgb) / 0.075)',
+          strong: 'rgb(var(--line-rgb) / 0.14)',
         },
         ink: {
           primary: 'rgb(var(--ink-primary) / <alpha-value>)',
           secondary: 'rgb(var(--ink-secondary) / <alpha-value>)',
           muted: 'rgb(var(--ink-muted) / <alpha-value>)',
         },
+        brand: {
+          DEFAULT: 'rgb(var(--brand) / <alpha-value>)',
+          hover: 'rgb(var(--brand-hover) / <alpha-value>)',
+        },
         accent: {
           sage: 'rgb(var(--accent-sage) / <alpha-value>)',
           amber: 'rgb(var(--accent-amber) / <alpha-value>)',
           crimson: 'rgb(var(--accent-crimson) / <alpha-value>)',
         },
+      },
+      boxShadow: {
+        sheet: 'var(--shadow-sheet)',
+        brand: 'var(--shadow-brand)',
       },
     },
   },

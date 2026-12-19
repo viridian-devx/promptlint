@@ -124,7 +124,7 @@ export function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-line-strong bg-surface-1 shadow-2xl animate-panel-in">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line-strong bg-surface-1 shadow-2xl animate-panel-in">
         <div className="flex items-start justify-between border-b border-line-subtle px-5 py-4">
           <div>
             <h2
@@ -354,7 +354,7 @@ export function SettingsModal({
               </button>
               <button
                 type="submit"
-                className="inline-flex h-8 items-center rounded-md bg-ink-primary px-4 text-xs font-medium text-surface-1 transition hover:opacity-90"
+                className="inline-flex h-8 items-center rounded-lg bg-brand px-4 text-xs font-medium text-white shadow-brand transition hover:bg-brand-hover"
               >
                 {t.saveConfig}
               </button>
