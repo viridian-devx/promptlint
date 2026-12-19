@@ -1,0 +1,113 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --surface-0: 246 246 247;
+    --surface-1: 255 255 255;
+    --surface-2: 244 244 245;
+    --surface-3: 232 232 236;
+    --line-rgb: 9 9 11;
+    --ink-primary: 9 9 11;
+    --ink-secondary: 63 63 70;
+    --ink-muted: 113 113 122;
+  }
+
+  html.dark {
+    --surface-0: 9 9 11;
+    --surface-1: 16 16 19;
+    --surface-2: 23 23 27;
+    --surface-3: 34 34 40;
+    --line-rgb: 255 255 255;
+    --ink-primary: 244 244 245;
+    --ink-secondary: 161 161 170;
+    --ink-muted: 113 113 122;
+  }
+
+  html {
+    color-scheme: light;
+    background-color: rgb(var(--surface-0));
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: rgb(var(--surface-0));
+    color: rgb(var(--ink-primary));
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+}
+
+@layer utilities {
+  .diff-add {
+    background-color: rgba(16, 185, 129, 0.16);
+    color: #065f46;
+    border-radius: 3px;
+    padding: 0 2px;
+  }
+  html.dark .diff-add {
+    background-color: rgba(16, 185, 129, 0.22);
+    color: #6ee7b7;
+  }
+
+  .diff-remove {
+    background-color: rgba(244, 63, 94, 0.14);
+    color: #9f1239;
+    text-decoration: line-through;
+    text-decoration-color: rgba(225, 29, 72, 0.55);
+    border-radius: 3px;
+    padding: 0 2px;
+  }
+  html.dark .diff-remove {
+    background-color: rgba(244, 63, 94, 0.22);
+    color: #fda4af;
+    text-decoration-color: rgba(251, 113, 133, 0.65);
+  }
+
+  .bg-dot-grid {
+    background-image: radial-gradient(
+      circle at 1px 1px,
+      rgb(var(--line-rgb) / 0.07) 1px,
+      transparent 0
+    );
+    background-size: 20px 20px;
+  }
+}
+
+/* Subtle developer-tool scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--line-rgb) / 0.18);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--ink-muted));
+}
+
+@keyframes panelFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-panel-in {
+  animation: panelFadeIn 180ms ease-out;
+}
