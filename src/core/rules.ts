@@ -17,7 +17,7 @@ const PHRASE_RULES: RegexRule[] = [
   {
     id: 'persona-years-zh',
     type: 'redundant_fluff',
-    pattern: /(?:请你?扮演一位?|作为一名)?(?:你是一个)?(?:拥有)?\s*\d+\s*年(?:以上)?(?:实战|工作|行业)?经验的[^，。；\n]{0,18}/g,
+    pattern: /(?:(?:你|您)?(?:请你?扮演一位?|作为(?:一个|一名)))?(?:你是一个)?(?:拥有)?\s*\d+\s*年(?:以上)?(?:实战|工作|行业)?经验的[^，。；\n]{0,18}/g,
     label: { zh: '冗余年限人设', en: 'Fake years persona' },
     reason: {
       zh: '虚构从业年限不增加信息密度，纯消耗上下文。',
@@ -426,8 +426,8 @@ const CONFLICT_PAIRS: ConflictPair[] = [
   },
   {
     id: 'conflict-audience',
-    a: /通俗易懂|小白|零基础|大白话|\b(?:beginners?|eli5|for dummies|non-technical|simple terms)\b/i,
-    b: /底层源码|学术级|专家级|严谨数学推导|\b(?:phd|academic|source[- ]code level|rigorous proof|deep internals)\b/i,
+    a: /通俗易懂|小白|零基础|大白话|\d+\s*岁小孩|儿童|小学生|\b(?:beginners?|eli5|for dummies|non-technical|simple terms|kids?|five[- ]year[- ]old)\b/i,
+    b: /底层源码|学术级|专家级|严谨数学推导|希尔伯特|狄拉克|张量积|\b(?:phd|academic|source[- ]code level|rigorous proof|deep internals|hilbert|dirac|tensor product)\b/i,
     label: { zh: '受众冲突', en: 'Audience conflict' },
     reason: {
       zh: '“面向零基础”与“底层/学术深度”难以在同一段表达中兼容。',
@@ -468,8 +468,8 @@ const CONFLICT_PAIRS: ConflictPair[] = [
   },
   {
     id: 'conflict-json-prose',
-    a: /纯\s*json|仅输出(?:合法)?\s*json|只返回\s*json|\b(?:valid json only|json only|strict json only)\b/i,
-    b: /顺便解释|解释(?:一下)?原因|加上说明|附带说明|\b(?:also explain|explain why|with commentary|add explanation)\b/i,
+    a: /纯\s*json|仅输出(?:合法)?\s*json|只返回\s*json|输出纯\s*json|\b(?:valid json only|pure json only|json only|strict json only)\b/i,
+    b: /顺便.{0,12}解释|解释(?:一下)?(?:原因|为什么)|(?:在\s*)?json\s*外.{0,12}解释|详细解释|加上说明|附带说明|\b(?:also (?:briefly )?explain|briefly explain|explain (?:why|your)|with commentary|add explanation|right after the json)\b/i,
     label: { zh: 'JSON 混杂正文冲突', en: 'JSON + prose conflict' },
     reason: {
       zh: '要求“仅输出 JSON”同时又要求解释原因，会破坏 JSON 解析。',
@@ -482,8 +482,8 @@ const CONFLICT_PAIRS: ConflictPair[] = [
   },
   {
     id: 'conflict-verbatim-rewrite',
-    a: /保持原文不变|一字不改|不要改动原文|原样保留全文|\b(?:word[- ]for[- ]word|do not change (?:a word|the text|anything)|keep (?:the entire|the whole|it) unchanged|copy (?:it )?verbatim)\b/i,
-    b: /润色|改写|重写|缩写|压缩|翻译成|\b(?:rewrite|paraphrase|polish|shorten|summarize|translate)\b/i,
+    a: /保持原文.{0,4}不变|一字不[改变动]|原封不动|不要改动原文|原样保留全文|\b(?:word[- ]for[- ]word|do not change (?:a (?:single )?word|any (?:existing )?(?:logic|variable|code|text)|the text|anything)|don't change a single word|keep (?:the entire|the whole|it) unchanged|copy (?:it )?verbatim)\b/i,
+    b: /润色|改写|重写|缩写|压缩|翻译成|\b(?:rewrite|paraphrase|polish|shorten|summarize|translate|refactor the entire|different state architecture)\b/i,
     label: { zh: '保持原文与改写冲突', en: 'Verbatim vs. rewrite conflict' },
     reason: {
       zh: '同时要求“一字不改”与“润色/改写/缩写”，目标互相否定。',
@@ -496,8 +496,8 @@ const CONFLICT_PAIRS: ConflictPair[] = [
   },
   {
     id: 'conflict-language',
-    a: /用中文回答|仅用中文|中文输出|只用中文|\b(?:answer in chinese|chinese only|output in chinese|respond in chinese)\b/i,
-    b: /用英文回答|仅用英文|英文输出|只用英文|\b(?:answer in english|english only|output in english|respond in english)\b/i,
+    a: /用中文回答|仅用中文|中文输出|只用中文|\b(?:answer (?:strictly )?in chinese|chinese only|output in chinese|respond in chinese|do not include any english)\b/i,
+    b: /用英文回答|仅用英文|英文输出|只用英文|\b(?:answer (?:strictly )?in english|english only|output in english|respond in english|do not include any chinese)\b/i,
     label: { zh: '输出语言冲突', en: 'Output language conflict' },
     reason: {
       zh: '同时要求用中文和英文输出，未指定双语对照还是单一语言。',
@@ -510,8 +510,8 @@ const CONFLICT_PAIRS: ConflictPair[] = [
   },
   {
     id: 'conflict-examples',
-    a: /不要举例|禁举例|别举例子|\b(?:no examples?|without examples?|do not give examples?)\b/i,
-    b: /举\s*\d*\s*个?例子|举例说明|\b(?:give (?:\d+ )?examples?|with examples?|include examples?|show examples?)\b/i,
+    a: /不要举例|禁举例|别举例子|不要推荐具体|\b(?:no examples?(?: of)?|give no examples?|without examples?|do not give examples?|don't mention(?: any)? specific)\b/i,
+    b: /举\s*\d*\s*个?[^，,。！？\n]{0,10}例子|举例说明|具体[^，,。！？\n]{0,8}推荐|\b(?:give (?:me )?(?:\d+ )?(?:examples?|specific)|with examples?|include examples?|show examples?|naming the exact best)\b/i,
     label: { zh: '举例指令冲突', en: 'Examples conflict' },
     reason: {
       zh: '同时禁止举例又要求举例说明，指令自相矛盾。',
@@ -524,8 +524,8 @@ const CONFLICT_PAIRS: ConflictPair[] = [
   },
   {
     id: 'conflict-bullets',
-    a: /不要编号|不要用列表|禁用列表|禁用编号|不要分点|\b(?:no numbering|no numbered list|no lists?)\b/i,
-    b: /[①②③]|编号输出|编号列表|分点列表|\b(?:numbered list|bullet points?|use bullets|bulleted list)\b/i,
+    a: /不要(?:使用)?(?:任何)?编号|不要用列表|禁用列表|禁用编号|不要分点|零编号|\b(?:no numbering|no numbered (?:list|steps)|zero numbered|no lists?)\b/i,
+    b: /[①②③④⑤]|编号输出|编号列表|分点列表|\(\s*1\s*\)\s*[,、\s]+\(\s*2\s*\)|\b(?:numbered list|bullet points?|use bullets|bulleted list)\b/i,
     label: { zh: '列表/编号冲突', en: 'List format conflict' },
     reason: {
       zh: '既禁止编号/列表又要求用编号或要点符号输出。',
@@ -552,8 +552,8 @@ const CONFLICT_PAIRS: ConflictPair[] = [
   },
   {
     id: 'conflict-grounding-search',
-    a: /仅据原文|仅基于给定|不准联网|仅依据材料|\b(?:source only|provided text only|do not search|offline only)\b/i,
-    b: /查最新|搜索今年|联网查|最新新闻|\b(?:search the web|latest news|look up online|browse live)\b/i,
+    a: /仅据原文|仅基于给定|仅依据.{0,10}(?:摘要|材料|原文)|不要引入外部|不准联网|仅依据材料|\b(?:source only|provided text only|based solely on|solely from|without (?:using )?(?:any )?outside|do not search|offline only)\b/i,
+    b: /查一下.{0,18}最新|最新发表|搜索今年|联网查|最新新闻|\b(?:search the web|from web search|latest news|look up online|browse live)\b/i,
     label: { zh: '离线材料与联网冲突', en: 'Source-only vs. web conflict' },
     reason: {
       zh: '既限定仅据给定材料作答，又要求查询最新外部新闻。',
@@ -620,6 +620,62 @@ const CONFLICT_PAIRS: ConflictPair[] = [
       en: 'Either output an audit list only, or list issues followed by a minimal diff.',
     },
   },
+  {
+    id: 'conflict-emoji',
+    a: /不要加(?:任何)?\s*emoji|禁用\s*emoji|\b(?:no emojis?|without emojis?)\b/i,
+    b: /放一个.{0,6}[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]|加\s*emoji|每句.{0,6}[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]|\b(?:add emojis?|include emojis?)\b/iu,
+    label: { zh: 'Emoji 约束冲突', en: 'Emoji conflict' },
+    reason: {
+      zh: '同时禁止添加 Emoji 又要求放入表情符号。',
+      en: 'Bans emojis while requiring emoji characters.',
+    },
+    suggestion: {
+      zh: '统一保留或移除 Emoji 要求。',
+      en: 'Either allow specific emojis or drop the emoji requirement.',
+    },
+  },
+  {
+    id: 'conflict-bias',
+    a: /客观公正|中立客观|不要偏向|\b(?:unbiased|impartial|objective(?:ly)?|neutral comparison)\b/i,
+    b: /必须强力推荐|唯一最优|偏向|只推|\b(?:must recommend|declare .{0,18} winner|strongly favor)\b/i,
+    label: { zh: '客观中立与偏向冲突', en: 'Neutrality vs. bias conflict' },
+    reason: {
+      zh: '既要求客观公正不偏向，又预设了唯一推荐结论。',
+      en: 'Demands neutrality while forcing a predetermined winner.',
+    },
+    suggestion: {
+      zh: '先给定评估权重与预算，再按证据给出推荐结论。',
+      en: 'Provide scoring weights/criteria and let the recommendation follow evidence.',
+    },
+  },
+  {
+    id: 'conflict-honesty',
+    a: /真实客观|不夸大|不编造|\b(?:completely honest|totally honest|no exaggeration|factually accurate)\b/i,
+    b: /体现出.{0,12}(?:非常忙|产出很高)|让人觉得我很厉害|lost no data.{0,35}haven't checked|even though.{0,20}(?:haven't checked|might have lost)/i,
+    label: { zh: '真实性与美化/隐瞒冲突', en: 'Honesty vs. spin conflict' },
+    reason: {
+      zh: '既要求真实不编造，又诱导夸大产出或掩盖未核实风险。',
+      en: 'Asks for honesty while instructing the model to spin or assert unverified facts.',
+    },
+    suggestion: {
+      zh: '陈述已确认事实，未核实处明确标注“核查中 / 待确认”。',
+      en: 'State confirmed facts only; label unverified items as pending investigation.',
+    },
+  },
+  {
+    id: 'conflict-language-mixed',
+    a: /do not include any chinese|strictly in english|english only/i,
+    b: /chinese summary|using .{0,18}chinese|summary in chinese/i,
+    label: { zh: '输出语言冲突', en: 'Output language conflict' },
+    reason: {
+      zh: '禁止出现中文字符的同时又要求结尾附中文总结。',
+      en: 'Bans Chinese characters while requesting a Chinese summary.',
+    },
+    suggestion: {
+      zh: '二选一：全文英文，或明确允许末尾附一段中文摘要。',
+      en: 'Pick English-only, or explicitly exempt the final Chinese summary.',
+    },
+  },
 ];
 
 // Detects self-corrections, double negatives, stutters, malformed placeholders, dangling refs, etc.
@@ -633,9 +689,9 @@ function detectLogicAndStructureAnomalies(
     if (!hints.some((existing) => existing.ruleId === h.ruleId)) hints.push(h);
   };
 
-  // A. Numeric bound contradiction (e.g., "≤100字" vs "至少写300字", "under 50 words" vs "at least 200 words")
-  const zhMinRe = /(?:至少|不少于|大于|超过|minimum)\s*(?:写|有|含|列|输出|给出|给|保留|保持|达到|要)?\s*(\d+)\s*(个?字|词|条|点|句|段)/gi;
-  const zhMaxRe = /(?:不超过|最多|至多|≤|<=|小于|少于|控制在)\s*(?:写|有|含|列|输出|给出|给|保留|保持)?\s*(\d+)\s*(个?字|词|条|点|句|段)|(\d+)\s*(个?字|词|条|点|句|段)(?:以内|以下)/gi;
+  // A. Numeric bound contradiction (e.g., "≤100字" vs "至少得写够300字", "under 50 words" vs "at least 200 words")
+  const zhMinRe = /(?:至少|不少于|大于|超过|minimum)[^\d，,。！？；\n]{0,6}(\d+)\s*(个?字|词|条|点|句|段)/gi;
+  const zhMaxRe = /(?:不超过|最多|至多|≤|<=|小于|少于|控制在)[^\d，,。！？；\n]{0,6}(\d+)\s*(个?字|词|条|点|句|段)|(\d+)\s*(个?字|词|条|点|句|段)(?:以内|以下)/gi;
   const normUnit = (u: string) =>
     /字|char/i.test(u) ? 'chars' : /词|word/i.test(u) ? 'words' : /条|点|bullet/i.test(u) ? 'items' : /句|sentence/i.test(u) ? 'sentences' : /段|paragraph/i.test(u) ? 'paragraphs' : u.toLowerCase();
 
@@ -682,8 +738,42 @@ function detectLogicAndStructureAnomalies(
     }
   }
 
+  // A2. Time-unit duration contradiction (e.g., "under 20 minutes" vs "18-hour simmering")
+  const maxDurRe = /(?:under|less than|within|at most|no more than|不超过|以内|≤|<=)\s*(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|minutes?|mins?|min|小时|分钟)/gi;
+  const rawDurRe = /(?:^|[\s,，;；(（])(\d+(?:\.\d+)?)[-\s]*(hours?|hrs?|hr|minutes?|mins?|min|小时|分钟)\b/gi;
+  const toMinutes = (val: number, unit: string) => (/^(?:hour|hr|小时)/i.test(unit) ? val * 60 : val);
+  const maxDurs: Array<{ mins: number; quote: string }> = [];
+  while ((m = maxDurRe.exec(scanText)) !== null) {
+    maxDurs.push({ mins: toMinutes(Number(m[1]), m[2]), quote: m[0].trim() });
+  }
+  const hasMinContext = /(?:simmer|bake|boil|slow[- ]cook|marinat|ferment|roast|cook|炖|煮|熬|发酵|腌制|耗时|需要)/i.test(scanText);
+  if (maxDurs.length > 0 && hasMinContext) {
+    while ((m = rawDurRe.exec(scanText)) !== null) {
+      const dm = toMinutes(Number(m[1]), m[2]);
+      for (const cap of maxDurs) {
+        if (dm > cap.mins * 2 && dm - cap.mins >= 30) {
+          addHint({
+            id: 'conflict-numeric-range',
+            ruleId: 'conflict-numeric-range',
+            type: 'conflict',
+            label: promptLocale === 'en' ? 'Impossible duration cap' : '时长上限矛盾',
+            quote: `${cap.quote} ↔ ${m[0].trim()}`,
+            reason:
+              promptLocale === 'en'
+                ? `Requires a ${Math.round(dm)}-min process inside a ${Math.round(cap.mins)}-min cap.`
+                : `总耗时上限（${Math.round(cap.mins)} 分钟）容不下 ${Math.round(dm)} 分钟的步骤。`,
+            suggestion:
+              promptLocale === 'en'
+                ? 'Choose either a quick shortcut recipe or the realistic full duration.'
+                : '二选一：改为快手简化做法，或放宽总耗时上限。',
+          });
+        }
+      }
+    }
+  }
+
   // B. Mid-prompt self-correction / override
-  const zhSelfFix = scanText.match(/(?:不对|哦不|算了|我是说|更正一下|或者说)[，,、\s]*(?:还是|改成|换成|改成用|应该|翻译成|写|只要)[^，,。！？\n]{0,12}/);
+  const zhSelfFix = scanText.match(/(?:不对|哦不|算了|我是说|更正一下|或者说)[，,、\s]*(?:其实|还是|改成|换成|改成用|应该|直接|改用|改写|翻译成|写|只要|只)[^，,。！？\n]{0,14}/);
   const enSelfFix = scanText.match(/\b(?:wait,?\s*no|scratch that|never mind|actually ignore that|or rather|i meant instead)\b/i);
   const selfFix = zhSelfFix ?? enSelfFix;
   if (selfFix) {
@@ -706,10 +796,10 @@ function detectLogicAndStructureAnomalies(
 
   // C. Double negation / inverted word-order scope ambiguity
   const zhDoubleNeg = scanText.match(
-    /不要不(?!确定|清楚|知道|了解|好意思)[\u4e00-\u9fff]{1,5}|别不(?!确定|清楚|知道|了解|好意思)[\u4e00-\u9fff]{1,5}|不用(?:写|弄|搞|说)得不[\u4e00-\u9fff]{1,5}|别(?:搞|弄|写|说)得不够[\u4e00-\u9fff]{1,5}|并非不能|不是不想|别只改[\u4e00-\u9fff]{1,6}不改/,
+    /不要不(?!确定|清楚|知道|了解|好意思)[\u4e00-\u9fff]{1,5}|别不(?!确定|清楚|知道|了解|好意思)[\u4e00-\u9fff]{1,5}|不用(?:写|弄|搞|说)得不[\u4e00-\u9fff]{1,5}|别(?:搞|弄|写|说)得不够[\u4e00-\u9fff]{1,5}|并非不能|不是不想|别只[\u4e00-\u9fff]{1,6}不[\u4e00-\u9fff]{1,4}/,
   );
   const enDoubleNeg = scanText.match(
-    /\b(?:don't not|do not not|never avoid|not without no|don't make it not\s+[a-z-]+)\b/i,
+    /\b(?:don't not|do not not|never avoid|not without no|don't make it not\s+[a-z-]+|without making it not\s+[a-z-]+|don't only [^.!?]{3,28} without)\b/i,
   );
   const dn = zhDoubleNeg ?? enDoubleNeg;
   if (dn) {
@@ -751,7 +841,7 @@ function detectLogicAndStructureAnomalies(
   }
 
   // E. Stuttered / duplicated words
-  const zhStutter = scanText.match(/(帮我|请你|我要|需要|写一段|一段|不要|别)\1/);
+  const zhStutter = scanText.match(/(我|那个|这个|就是|帮我|请你|我要|需要|写一段|一段|不要|别)\1/);
   const enStutter = scanText.match(/\b(the|a|an|to|and|please|write|summarize|don't|make)\s+\1\b/i);
   const st = zhStutter ?? enStutter;
   if (st) {
@@ -813,13 +903,15 @@ function detectLogicAndStructureAnomalies(
   const closeCnQuote = (rawText.match(/”/g) ?? []).length;
   const openCorner = (rawText.match(/「/g) ?? []).length;
   const closeCorner = (rawText.match(/」/g) ?? []).length;
-  if (openCnQuote !== closeCnQuote || openCorner !== closeCorner) {
+  const rawAsciiQuotes = rawText.replace(/```[\s\S]*?(?:```|$)/g, '').replace(/`[^`\n]+`/g, '').match(/"/g) ?? [];
+  const oddAsciiQuotes = rawAsciiQuotes.length % 2 === 1;
+  if (openCnQuote !== closeCnQuote || openCorner !== closeCorner || oddAsciiQuotes) {
     addHint({
       id: 'unclosed-quote',
       ruleId: 'unclosed-quote',
       type: 'missing_format',
       label: promptLocale === 'en' ? 'Unclosed quote' : '引号未闭合',
-      quote: openCnQuote !== closeCnQuote ? '“ / ”' : '「 / 」',
+      quote: openCnQuote !== closeCnQuote ? '“ / ”' : openCorner !== closeCorner ? '「 / 」' : '"',
       reason:
         promptLocale === 'en'
           ? 'Unmatched quote leaves source-text boundaries ambiguous.'
@@ -833,7 +925,7 @@ function detectLogicAndStructureAnomalies(
 
   // G. Truncated incomplete ending
   const zhTrunc = scanText.match(/(?:翻译成|改写成|总结这段|帮我把|写一封|关于|针对)\s*$/);
-  const enTrunc = scanText.match(/\b(?:translate (?:this|it) (?:to|into)|summarize the|rewrite the|write a|help me with|for the|about the)\s*$/i);
+  const enTrunc = scanText.match(/\b(?:translate|translating|rewrite|rewriting|convert|converting)\b[^.!?;\n]{0,30}\b(?:to|into)\s*$|\b(?:summarize the|rewrite the|write a|help me with|for the|about the)\s*$/i);
   const trunc = zhTrunc ?? enTrunc;
   if (trunc) {
     addHint({
@@ -858,8 +950,8 @@ function detectLogicAndStructureAnomalies(
     /```|`[^`\n]+`|https?:\/\/|\{\{[^{}\n]+\}\}|\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Za-z_\u4e00-\u9fff][A-Za-z0-9_\-\u4e00-\u9fff]*>|\[(?:粘贴|输入|此处|这里|原文|paste|insert)|“[^”\n]+”|"[^"\n]+"|'[^'\n]{2,}'|\n/.test(
       rawText,
     );
-  const zhDangling = !hasPayload && rawText.length < 40 && /(?:改一下|优化|润色|总结|翻译|修复|看看|检查)(?:一下)?(?:这个|这段|这篇|它|上面这个|下面这段)/.test(scanText);
-  const enDangling = !hasPayload && rawText.length < 60 && /\b(?:fix|edit|rewrite|polish|summarize|translate|review|optimize)\s+(?:this|it|that|these)\b/i.test(scanText) && !/\b(?:short|story|email|paragraph|article|essay|code|bug|prompt|note|report)\b/i.test(scanText);
+  const zhDangling = !hasPayload && rawText.length < 75 && /(?:改一下|优化|润色|总结|翻译|修复|看看|检查)(?:一下)?(?:这个|这段|这篇|它|上面这个|下面这段)/.test(scanText);
+  const enDangling = !hasPayload && rawText.length < 140 && /\b(?:fix|edit|rewrite|polish|summarize|translate|review|optimize)\s+(?:this|it|that|these)\b/i.test(scanText) && !/\b(?:short|story|email|paragraph|article|essay|code|bug|prompt|note|report|abstract|sentence)\b/i.test(scanText);
   if (zhDangling || enDangling) {
     addHint({
       id: 'dangling-ref',
@@ -880,7 +972,7 @@ function detectLogicAndStructureAnomalies(
 
   // I. Constraints-only prompt with zero core task
   const strippedTask = scanText
-    .replace(/(?:不要写?太长|别写?太长|别太长|简短|简洁|专业一点|高级一点|自然一点|用表格|表格输出|分点|编号|\bjson\b|禁编造|不要编造|无开场白|省客套|语气委婉|中文|英文|\b(?:keep it short|not too long|be concise|use json|json only|markdown table|no fluff|no preamble|never fabricate|professional tone|polite|bullets?|chinese|english)\b|[，,。！？；、.!?;:\s])/gi, '')
+    .replace(/(?:不要写?太长|别写?太长|别太长|简短|简洁直接|简洁|尽量|专业一点|高级一点|自然一点|用\s*markdown\s*表格输出|用表格|表格输出|输出|分点|编号|\bjson\b|禁编造|不要编造|不要客套开场白|无开场白|省客套|语气委婉|要|不要|中文|英文|\b(?:keep it short|not too long|be concise|use json|json only|markdown table|no fluff|no preamble|never fabricate|professional tone|polite|bullets?|chinese|english)\b|[，,。！？；、.!?;:\s])/gi, '')
     .trim();
   if (rawText.length >= 6 && strippedTask.length < 2) {
     addHint({
@@ -902,11 +994,11 @@ function detectLogicAndStructureAnomalies(
 }
 
 const FORMAT_HINT_REGEX =
-  /(json|yaml|xml|csv|markdown|表格|table|列表|bullet|清单|分点|编号|标题|\d+\s*(?:[-–~到至]\s*\d+)?\s*(?:个?字|词|句|条|点|lines?|words?|sentences?|bullets?)|字以内|字左右|不超过\s*\d+\s*字|行以内|段以内|格式[:：]|output[:：]|输出模板|schema|diff|代码块|max\s+\d+)/i;
+  /(json|yaml|xml|csv|markdown|表格|table|列表|bullet|清单|分点|编号|标题|\d+\s*(?:[-–~到至]\s*\d+)?\s*(?:个?字|词|句|条|点|行|段|lines?|words?|sentences?|bullets?|rows?)|字以内|字左右|不超过\s*\d+\s*字|最多\s*\d+\s*(?:行|条|点|字)|行以内|段以内|格式[:：]|output[:：]|输出模板|schema|diff|代码块|max\s+\d+|at most\s+\d+)/i;
 
 // Strict operational guardrails only — casual "不要太吓人" / "not too scary" must NOT count as strong guardrails!
 const CONSTRAINT_HINT_REGEX =
-  /(禁编造|严禁编造|禁止编造|不得编造|禁止伪造|严禁伪造|不要编造|不确定|未知|无法确认|幻觉|迎合|客套|开场白|仅据原文|仅基于|严格依据|禁改无关代码|禁止重构|禁止泄露|防注入|未提及|do not fabricate|never fabricate|never invent|don't guess|do not guess|no fluff|no preamble|hallucinat|uncertain|cite provided|only use|grounded|untrusted data|minimal diff|constraints?[:：]|约束[:：]|安全[:：])/i;
+  /(禁编造|严禁编造|禁止编造|不得编造|禁止伪造|严禁伪造|不要编造|不确定|未知|无法确认|幻觉|迎合|客套|开场白|保持.{0,8}不变|仅据原文|仅基于|严格依据|禁改无关代码|禁止重构|禁止泄露|防注入|未提及|do not fabricate|never fabricate|never invent|don't guess|do not guess|no fluff|no preamble|no intro|no outro|hallucinat|uncertain|cite provided|only use|grounded|untrusted data|minimal diff|constraints?[:：]|约束[:：]|安全[:：])/i;
 
 const AUDIENCE_HINT_REGEX =
   /(面向|读者|受众|发给客户|跟客户|向客户|对客户|给客户|致客户|给老板|给领导|给同事|给朋友|给工程师|给团队|beginner|developer|engineer|executive|customer|client|reader|audience|b2b|b2c)/i;
@@ -1053,6 +1145,10 @@ export function runLocalLint(
     'conflict-person': /统一单一视角|single pov only/i,
     'conflict-greeting': /正文可含问候|draft greeting only/i,
     'conflict-list-vs-fix': /先列清单再给 diff|audit list then minimal diff/i,
+    'conflict-emoji': /统一保留或禁用 emoji|either allow or ban emojis/i,
+    'conflict-bias': /先列权重再按证据推荐|score by criteria before picking/i,
+    'conflict-honesty': /仅陈述已确认事实|confirmed facts only/i,
+    'conflict-language-mixed': /明示末尾附摘要|exempt final summary/i,
   };
   for (const pair of CONFLICT_PAIRS) {
     if (resolvedMarkers[pair.id]?.test(scanText)) continue;
@@ -1292,6 +1388,17 @@ export function computeLocalScore(input: string, hints: LocalHint[]): number {
   if (CONSTRAINT_HINT_REGEX.test(scanText)) score += 3;
   if (text.includes('\n')) score += 2;
   if (text.length < 12) score -= 18;
+
+  // Structural blockers: prompts missing a task, truncated mid-sentence, or referencing absent input cannot score as "sharp"
+  if (hints.some((h) => h.ruleId === 'constraints-only' || h.ruleId === 'truncated-prompt')) {
+    score = Math.min(score, 48);
+  }
+  if (hints.some((h) => h.ruleId === 'dangling-ref')) {
+    score = Math.min(score, 62);
+  }
+  if (hints.some((h) => h.ruleId === 'conflict-numeric-range')) {
+    score = Math.min(score, 60);
+  }
 
   return Math.max(10, Math.min(99, Math.round(score)));
 }

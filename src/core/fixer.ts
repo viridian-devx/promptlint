@@ -135,6 +135,10 @@ const CONFLICT_PATCH: Record<string, Record<Locale, string>> = {
   'conflict-person': { zh: '统一单一视角。', en: 'Use a single POV only.' },
   'conflict-greeting': { zh: '正文可含问候，回复无开场白。', en: 'Draft greeting only; no AI preamble.' },
   'conflict-list-vs-fix': { zh: '先列清单再给 diff。', en: 'Audit list then minimal diff.' },
+  'conflict-emoji': { zh: '统一保留或禁用 Emoji。', en: 'Either allow or ban emojis.' },
+  'conflict-bias': { zh: '先列权重再按证据推荐。', en: 'Score by criteria before picking.' },
+  'conflict-honesty': { zh: '仅陈述已确认事实，待查处标注。', en: 'Confirmed facts only; flag pending checks.' },
+  'conflict-language-mixed': { zh: '单一语言，或明示末尾附摘要。', en: 'Single language, or exempt final summary.' },
 };
 
 // Strictly shortening/tightening inline replacements
@@ -330,7 +334,7 @@ export function applyHintFix(
     return appendUniqueLine(input, promptLocale === 'en' ? '{{source_text}}' : '{{原文}}');
   }
   if (ruleId === 'stutter-dup' && hint.quote) {
-    const zhMatch = hint.quote.match(/^(帮我|请你|我要|需要|写一段|一段|不要|别)\1$/);
+    const zhMatch = hint.quote.match(/^(我|那个|这个|就是|帮我|请你|我要|需要|写一段|一段|不要|别)\1$/);
     const enMatch = hint.quote.match(/^(\S+)\s+\1$/i);
     const deduped = zhMatch ? zhMatch[1] : enMatch ? enMatch[1] : hint.quote;
     return input.replace(hint.quote, deduped);
