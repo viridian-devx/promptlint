@@ -243,3 +243,63 @@ describe('Gemini 12-sample real-world regressions', () => {
     expect(res.optimized_clean).toContain('12 月 25 日下午 5 点');
   });
 });
+
+describe('Round 2 edge-case regressions', () => {
+  it('protects meta-quotes, code indentation, and URL query params', () => {
+    const zhQuoted =
+      '老周强调：“我们不要再写什么‘赋能生态’、‘底层逻辑’、‘总而言之’这种虚词了，也别再提‘希望以上信息对你有所帮助’。”接口 P99 延迟从 340ms 降到 112ms。';
+    const zhRes = runLocalClean(zhQuoted, 'report', 'zh', DEFAULT_CLEAN_OPTIONS);
+    expect(zhRes.issues).toHaveLength(0);
+    expect(zhRes.optimized_clean).toBe(zhQuoted);
+
+    const enQuoted =
+      `Maya wrote: "Stop writing 'delve into,' 'tapestry,' 'game-changer,' and 'it is important to note' in every draft." She crossed out "In conclusion, I hope this helps" too.`;
+    const enRes = runLocalClean(enQuoted, 'report', 'en', DEFAULT_CLEAN_OPTIONS);
+    expect(enRes.issues).toHaveLength(0);
+    expect(enRes.optimized_clean).toBe(enQuoted);
+
+    const pyCode =
+      '好的！下面是我为您优化后的重试逻辑：\n```python\n# 总而言之，这是一个非常重要的容错机制\ndef retry(fn, max_tries=3):\n    for i in range(max_tries):\n        return fn()\n```\n\n**核心要点：** 请结合业务评估。';
+    const pyRes = runLocalClean(pyCode, 'casual', 'zh', DEFAULT_CLEAN_OPTIONS);
+    expect(pyRes.optimized_clean).toContain('    for i in range(max_tries):');
+    expect(pyRes.optimized_clean).toContain('        return fn()');
+    expect(pyRes.optimized_clean).toContain('# 总而言之');
+  });
+
+  it('avoids polysemy false positives in hardware engineering and legal specs', () => {
+    const hwZh =
+      '这批货的闭环温控测试做完了，机柜进风口稳定在 21.5℃。张工把散热生态里的两把备用风扇测了一遍，噪音 42dB。电源线的抓手卡扣有点松，得用力按到底。';
+    const hwRes = runLocalClean(hwZh, 'report', 'zh', DEFAULT_CLEAN_OPTIONS);
+    expect(hwRes.issues).toHaveLength(0);
+    expect(hwRes.optimized_clean).toBe(hwZh);
+
+    const legalEn =
+      'Section 4.2 takes effect on January 1, 2027. Any contractor billing more than $5,000 in a single calendar month must submit itemized receipts—not lump-sum estimates—within 10 business days of month-end. Furthermore, if the total variance exceeds 15%, send an email to ap@northwind.io.';
+    const legalRes = runLocalClean(legalEn, 'report', 'en', DEFAULT_CLEAN_OPTIONS);
+    expect(legalRes.issues).toHaveLength(0);
+    expect(legalRes.optimized_clean).toBe(legalEn);
+  });
+
+  it('cleans customer-service closings without dangling 们 and preserves GFM table pipes', () => {
+    const csZh =
+      '亲爱的用户，非常理解您此刻焦急的心情！正常情况下，仓库会在 24 小时内安排出库，如有任何进一步需要协助的地方，请随时联系我们，祝您生活愉快！';
+    const csRes = runLocalClean(csZh, 'email', 'zh', DEFAULT_CLEAN_OPTIONS);
+    expect(csRes.optimized_clean).not.toContain('们');
+    expect(csRes.optimized_clean).toContain('24 小时内安排出库');
+
+    const tableEn =
+      'Sure, here is the comparison:\n| Service | P95 Latency | Error Rate |\n| --- | --- | --- |\n| auth-api | 48ms | 0.02% |\n| Ultimately, while both services demonstrate solid momentum, traffic needs care. |  |  |';
+    const tableRes = runLocalClean(tableEn, 'report', 'en', DEFAULT_CLEAN_OPTIONS);
+    expect(tableRes.optimized_clean).toContain('| Service | P95 Latency | Error Rate |');
+    expect(tableRes.optimized_clean).toContain('| auth-api | 48ms | 0.02% |');
+    expect(tableRes.optimized_clean).toContain('| While both services');
+  });
+
+  it('capitalizes new lines after deletions in English social posts', () => {
+    const post =
+      "Three years ago, I quit.\nBut here's what nobody tells you: failure isn't the opposite of success; it's the quiet architect of growth.\nAgree? Drop your thoughts below!";
+    const res = runLocalClean(post, 'social', 'en', DEFAULT_CLEAN_OPTIONS);
+    expect(res.optimized_clean).toContain('\nFailure ');
+    expect(res.optimized_clean).not.toContain('Drop your thoughts');
+  });
+});

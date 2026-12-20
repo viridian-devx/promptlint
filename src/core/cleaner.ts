@@ -1,7 +1,7 @@
 import { detectTextLocale } from './i18n';
 import { maskProtectedSpans } from './mask';
 import { buildSystemPrompt, buildUserPrompt } from './prompts';
-import { computeHumanScore, runSlopLint } from './rules';
+import { computeHumanScore, isFormalLegalSpec, runSlopLint } from './rules';
 import {
   DEFAULT_CLEAN_OPTIONS,
   type CleanOptions,
@@ -17,6 +17,7 @@ interface RewriteRule {
   replacement: string;
   optionKey: keyof CleanOptions;
   tier: 'light' | 'full';
+  skipInFormalSpec?: boolean;
 }
 
 const REWRITE_RULES: RewriteRule[] = [
@@ -36,7 +37,7 @@ const REWRITE_RULES: RewriteRule[] = [
     tier: 'light',
   },
   {
-    pattern: /这是一个(?:非常|很)?好的(?:问题|提议|想法)[！!。]*[ \t]*/g,
+    pattern: /这是一个(?:非常|很)?好的(?:问题|提议|想法)[！!。]*[ \t]*|亲爱的用户[，,][ \t]*非常理解您此刻焦急的心情[！!，,。]?[ \t]*/g,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
@@ -50,7 +51,7 @@ const REWRITE_RULES: RewriteRule[] = [
   },
   {
     pattern:
-      /(?:如果)?(?:你|您)?还需要调整(?:语气|长度|风格|内容)[^！!。\n]{0,36}[！!。]?|(?:如果)?(?:你|您)还有(?:任何|其他)?(?:问题|疑问)[，,。]?(?:请)?随时(?:告诉我|联系我)[！!。]*|如有(?:任何)?疑问[，,]?欢迎随时交流[！!。]*|希望这封(?:邮件|信)一切安好[，,。！!]*|非常抱歉在这个节点打扰您[，,。]?[ \t]*(?:也)?|由此给您带来的(?:任何)?(?:潜在)?不便[，,]?我们深表歉意[，,。]?[ \t]*(?:也)?|(?:也)?期待您的宝贵回复[，,。]?/g,
+      /(?:如果)?(?:你|您)?还需要调整(?:语气|长度|风格|内容)[^！!。\n]{0,36}[！!。]?|(?:如有|如果(?:你|您)还有)(?:任何|其他)?(?:进一步)?(?:需要协助的地方|问题|疑问)[，,。]?(?:请)?随时(?:告诉我|联系(?:我们|我))[！!。]*|如有(?:任何)?疑问[，,]?欢迎随时交流[！!。]*|希望这封(?:邮件|信)一切安好[，,。！!]*|非常抱歉在这个节点打扰您[，,。]?[ \t]*(?:也)?|由此给您带来的(?:任何)?(?:潜在)?不便[，,]?我们深表歉意[，,。]?[ \t]*(?:也)?|(?:也)?期待您的宝贵回复[，,。]?|祝您生活愉快[！!。]?/g,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
@@ -71,7 +72,7 @@ const REWRITE_RULES: RewriteRule[] = [
   },
   {
     pattern:
-      /(?:i hope this helps[!.]*[ \t]*)?(?:(?:please )?let me know|feel free to reach out) if (?:you (?:have any (?:other |further )?questions|need anything else)|you'd like me to (?:make|adjust|tweak|rewrite)[^!.\n]{0,50})[!.]*|i hope this helps[!.]*/gi,
+      /(?:i hope this helps[!.]*[ \t]*)?(?:(?:please )?let me know|feel free to reach out) if (?:you (?:have any (?:other |further )?questions|need anything else)|you'd like me to (?:make|adjust|tweak|rewrite)[^!.\n]{0,50})[!.]*|i hope this helps[!.]*|agree\?[ \t]*drop your thoughts below[!.]*/gi,
     replacement: '',
     optionKey: 'cutFraming',
     tier: 'light',
@@ -131,14 +132,14 @@ const REWRITE_RULES: RewriteRule[] = [
   },
   {
     pattern:
-      /经过内部极为审慎的评估[，,]|出于对最终交付质量与系统稳定性的高度负责[，,]|值得注意的是[，,][ \t]*|需要指出的是[，,][ \t]*|不可否认的是[，,][ \t]*|显而易见的是?[，,][ \t]*|毋庸置疑[，,][ \t]*|众所周知[，,][ \t]*|事实上[，,][ \t]*|本质上(?:来说)?[，,][ \t]*|从某种意义上(?:来说|讲)?[，,][ \t]*|换句话说[，,][ \t]*|正如前文所述[，,][ \t]*|此外[，,][ \t]*|不仅如此[，,][ \t]*|与此同时[，,][ \t]*|更重要的是[，,]?[ \t]*/g,
+      /首先[，,]?[ \t]*请允许我为这次[^。！!\n]{0,40}致以最诚挚的歉意[。！!]?[ \t]*|我们已第一时间为您加急核实[。！!]?[ \t]*|针对这一挑战[，,][ \t]*|经过内部极为审慎的评估[，,]|出于对最终交付质量与系统稳定性的高度负责[，,]|值得注意的是[，,][ \t]*|需要指出的是[，,][ \t]*|不可否认的是[，,][ \t]*|显而易见的是?[，,][ \t]*|毋庸置疑[，,][ \t]*|众所周知[，,][ \t]*|事实上[，,][ \t]*|本质上(?:来说)?[，,][ \t]*|从某种意义上(?:来说|讲)?[，,][ \t]*|换句话说[，,][ \t]*|正如前文所述[，,][ \t]*|此外[，,][ \t]*|不仅如此[，,][ \t]*|与此同时[，,][ \t]*|更重要的是[，,]?[ \t]*/g,
     replacement: '',
     optionKey: 'cutFillers',
     tier: 'full',
   },
   {
     pattern:
-      /\bin today's (?:(?:fast[- ]paced|ever[- ]changing|rapidly[- ]changing|digital|modern)(?:,[ \t]*|[ \t]+)){1,3}(?:world|landscape|era)[,][ \t]*|\bin an era defined by [^,.\n]{2,32}[,][ \t]*|\bas we wrap up a [^,.\n]{2,40} quarter[,][ \t]*/gi,
+      /\bin today's (?:(?:fast[- ]paced|ever[- ]changing|rapidly[- ]changing|digital|modern)(?:,[ \t]*|[ \t]+)){1,3}(?:world|landscape|era)[,][ \t]*|\bin an era defined by [^,.\n]{2,32}[,][ \t]*|\bit is widely acknowledged that[ \t]+|\bbut here's what nobody tells you[:.]?[ \t]*|\bfast forward to[ \t]+|\bas we wrap up a [^,.\n]{2,40} quarter[,][ \t]*/gi,
     replacement: '',
     optionKey: 'cutFillers',
     tier: 'light',
@@ -164,11 +165,17 @@ const REWRITE_RULES: RewriteRule[] = [
     tier: 'full',
   },
   {
-    pattern:
-      /\b(?:needless to say|it goes without saying(?: that)?|as mentioned (?:earlier|above)|in other words|interestingly enough|moreover|furthermore|additionally)[,][ \t]*/gi,
+    pattern: /\b(?:needless to say|it goes without saying(?: that)?|as mentioned (?:earlier|above)|in other words|interestingly enough)[,][ \t]*/gi,
     replacement: '',
     optionKey: 'cutFillers',
     tier: 'full',
+  },
+  {
+    pattern: /\b(?:moreover|furthermore|additionally)[,][ \t]*/gi,
+    replacement: '',
+    optionKey: 'cutFillers',
+    tier: 'full',
+    skipInFormalSpec: true,
   },
   { pattern: /\bin order to\b/gi, replacement: 'to', optionKey: 'cutFillers', tier: 'full' },
   { pattern: /\bdue to the fact that\b/gi, replacement: 'because', optionKey: 'cutFillers', tier: 'full' },
@@ -210,6 +217,9 @@ const REWRITE_RULES: RewriteRule[] = [
   },
 
   // ---- Compound & single plain human replacements (Chinese) ----
+  { pattern: /穿透表象看本质[，,]?/g, replacement: '', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /全面且深入的评估/g, replacement: '评估', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /奠定了坚实的?理论基础/g, replacement: '提供参考', optionKey: 'plainWords', tier: 'full' },
   { pattern: /充满挑战与机遇的周期/g, replacement: '阶段', optionKey: 'plainWords', tier: 'full' },
   { pattern: /始终保持高度协同/g, replacement: '配合紧密', optionKey: 'plainWords', tier: 'full' },
   { pattern: /稳步推进各项核心工作/g, replacement: '推进核心工作', optionKey: 'plainWords', tier: 'full' },
@@ -230,8 +240,8 @@ const REWRITE_RULES: RewriteRule[] = [
   { pattern: /下一步[，,]/g, replacement: '接下来，', optionKey: 'plainWords', tier: 'full' },
   { pattern: /在这场时代浪潮中/g, replacement: '在变化中', optionKey: 'plainWords', tier: 'full' },
   { pattern: /赋能/g, replacement: '帮助', optionKey: 'plainWords', tier: 'full' },
-  { pattern: /抓手/g, replacement: '重点', optionKey: 'plainWords', tier: 'full' },
-  { pattern: /闭环/g, replacement: '流程', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /抓手(?!卡扣|结构|夹具|机构|开关|把手|配件|螺母|螺丝|孔|槽|机械)/g, replacement: '重点', optionKey: 'plainWords', tier: 'full' },
+  { pattern: /闭环(?!温控|控制|反馈|系统|电路|回路|电机|伺服|制冷|空调|管路)/g, replacement: '流程', optionKey: 'plainWords', tier: 'full' },
   { pattern: /降本增效/g, replacement: '降本提效', optionKey: 'plainWords', tier: 'full' },
   { pattern: /颗粒度/g, replacement: '细节', optionKey: 'plainWords', tier: 'full' },
   { pattern: /对齐(?!表格|文档|文字|排版|页面|图片|按钮|坐标|像素|边框|列|行|数据|格式)/g, replacement: '确认', optionKey: 'plainWords', tier: 'full' },
@@ -296,9 +306,18 @@ const REWRITE_RULES: RewriteRule[] = [
 ];
 
 export function tidyProse(text: string, locale: Locale): string {
-  let out = text
+  // Stash triple-backtick code blocks so indentation & comments inside code stay byte-identical
+  const codeBlocks: string[] = [];
+  const normalizedInput = text
     .replace(/\u200b|\u200c|\u200d|\ufeff/g, '')
-    .replace(/\r\n?/g, '\n')
+    .replace(/\r\n?/g, '\n');
+
+  let out = normalizedInput.replace(/```[\s\S]*?(?:```|$)/g, (block) => {
+    const idx = codeBlocks.push(block) - 1;
+    return `\u0000CODE_${idx}\u0000`;
+  });
+
+  out = out
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n[ \t]+/g, '\n')
@@ -320,9 +339,11 @@ export function tidyProse(text: string, locale: Locale): string {
       .replace(/,\s*(?:and|but)\s*$/i, '.')
       .replace(/\s+(?:and|but|or)$/i, '.')
       .replace(/^[a-z]/, (c) => c.toUpperCase())
-      .replace(/([.!?][ \t]+|\n\n)([a-z])/g, (_, sep: string, c: string) => `${sep}${c.toUpperCase()}`);
+      .replace(/([.!?][ \t]+|\n+)([a-z])/g, (_, sep: string, c: string) => `${sep}${c.toUpperCase()}`)
+      .replace(/(\|[ \t]+)([a-z])(?=[^|\n]{18,}[.!?][ \t]*\|)/g, (_, sep: string, c: string) => `${sep}${c.toUpperCase()}`);
   }
-  return out;
+
+  return out.replace(/\u0000CODE_(\d+)\u0000/g, (_, idx: string) => codeBlocks[Number(idx)] ?? '');
 }
 
 /**
@@ -367,10 +388,12 @@ function applyRulesPass(
 ): string {
   let text = raw.trim();
   if (!text) return '';
+  const formalSpec = isFormalLegalSpec(text);
 
   for (const rule of REWRITE_RULES) {
     if (!options[rule.optionKey]) continue;
     if (tier === 'light' && rule.tier === 'full') continue;
+    if (rule.skipInFormalSpec && formalSpec) continue;
 
     const masked = maskProtectedSpans(text);
     rule.pattern.lastIndex = 0;
@@ -394,12 +417,18 @@ function applyRulesPass(
     }
   }
 
-  // Only replace bare em-dashes when non-casual or dense (>= 3)
-  if (tier === 'full' && options.stripFormatting) {
+  // Only replace bare em-dashes when dense (>= 3) or obvious AI contrast cadence
+  if (tier === 'full' && options.stripFormatting && !formalSpec) {
     const masked = maskProtectedSpans(text);
     const dashCount = (masked.match(/—/g) ?? []).length;
     if (dashCount >= 3 || (locale === 'en' && dashCount >= 1 && /not merely|—for instance/.test(text))) {
-      text = text.replace(/[ \t]*—[ \t]*/g, ', ');
+      const codeBlocks: string[] = [];
+      let stashed = text.replace(/```[\s\S]*?(?:```|$)/g, (b) => {
+        const idx = codeBlocks.push(b) - 1;
+        return `\u0000CODE_${idx}\u0000`;
+      });
+      stashed = stashed.replace(/[ \t]*—[ \t]*/g, ', ');
+      text = stashed.replace(/\u0000CODE_(\d+)\u0000/g, (_, idx: string) => codeBlocks[Number(idx)] ?? '');
     }
   }
 

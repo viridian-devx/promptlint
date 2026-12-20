@@ -45,15 +45,16 @@ describe('detectTextLocale & readability', () => {
 });
 
 describe('maskProtectedSpans', () => {
-  it('masks fenced code, inline backticks, and URLs without masking quotes', () => {
+  it('masks fenced code, inline backticks, URLs, and meta-quotes', () => {
     const raw =
-      '请看 `leverage` 和 https://example.com/?a=1&delve=true 以及 “这个赋能方案真好”。\n```ts\nconst x = "delve";\n```';
+      '正文赋能，请看 `leverage` 和 https://example.com/?a=1&delve=true 以及 “这个赋能方案真好”。\n```ts\nconst x = "delve";\n```';
     const masked = maskProtectedSpans(raw);
     expect(masked.length).toBe(raw.length);
     expect(masked).not.toContain('leverage');
     expect(masked).not.toContain('delve=true');
     expect(masked).not.toContain('const x');
-    expect(masked).toContain('赋能');
+    expect(masked).not.toContain('这个赋能方案');
+    expect(masked.startsWith('正文赋能')).toBe(true);
   });
 
   it('masks unclosed trailing code fences safely', () => {
