@@ -1,4 +1,7 @@
-# SlopClean
+# SlopClean *（已合并至 AntiSlop Studio）*
+
+> **迁移公告 — 已合并至 [AntiSlop Studio](https://github.com/Eric-gui-1/ai-slop-cleaner) v1.2.0：**
+> **SlopClean**（给人类读者看的去噪器）与 **PromptLint**（面向 AI 模型的提示词编译与诊断器）现已统一合并至 **[Eric-gui-1/ai-slop-cleaner](https://github.com/Eric-gui-1/ai-slop-cleaner)** 持续维护。本仓库保留全部历史提交供存档参考。
 
 [English](./README.md) | **简体中文**
 

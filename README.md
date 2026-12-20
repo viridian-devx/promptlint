@@ -1,4 +1,7 @@
-# SlopClean
+# SlopClean *(Migrated to AntiSlop Studio)*
+
+> **Notice — Merged into [AntiSlop Studio](https://github.com/Eric-gui-1/ai-slop-cleaner) v1.2.0:**
+> All active development of both **SlopClean** (prose de-noiser for human readers) and **PromptLint** (prompt compiler/linter for AI models) now lives inside **[Eric-gui-1/ai-slop-cleaner](https://github.com/Eric-gui-1/ai-slop-cleaner)**. This repository is kept for historical reference.
 
 **English** | [简体中文](./README.zh-CN.md)
 
